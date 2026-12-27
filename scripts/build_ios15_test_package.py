@@ -6,6 +6,7 @@ This is only a device test aid, not a release package; bump TEST_REVISION for ea
 """
 import hashlib
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -13,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/ios15-test'
 LIBRARY = ROOT / 'build/ios15/19G71/compat/EncoreApps16.dylib'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
-TEST_REVISION = 1
+TEST_REVISION = 2
 
 
 def base_version():
@@ -38,6 +39,12 @@ def main():
     launch = build.device([ROOT / 'tweak/launch/EncoreLaunch.m'], 'ios15-test/EncoreLaunch.dylib', '-dynamiclib',
                           '-install_name', '/' + TWEAKS + 'EncoreLaunch.dylib',
                           architectures=('arm64', 'arm64e'), minimum=0x0f0600)
+    for binary in (patcher, launch):
+        imports = subprocess.check_output(['nm', '-u', str(binary)], text=True)
+        bad = sorted({line.split()[-1] for line in imports.splitlines() if any(
+            name in line for name in ('_objc_retain_x', '_objc_release_x', '_objc_claimAutoreleasedReturnValue'))})
+        if bad:
+            raise SystemExit('%s imports libobjc symbols missing from iOS 15.6: %s' % (binary.name, ', '.join(bad)))
     files = {
         'usr/bin/encore-patch': (patcher.read_bytes(), 0o755),
         TWEAKS + 'EncoreLaunch.dylib': (launch.read_bytes(), 0o755),

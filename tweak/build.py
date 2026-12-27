@@ -52,17 +52,20 @@ def run(*args):
 
 
 def device(sources, name, *flags, entitlements=None, architectures=('arm64',), minimum=None):
-    """Compile for the phone with the Mac SDK's Catalyst side, then mark the result as iOS 16.
+    """Compile for the phone. With minimum (an iOS version number, for the 15.6-capable RootHide package) the iPhoneOS SDK and deployment
+    target are used directly, so ARC does not reference libobjc entry points iOS 15.6 lacks; otherwise the Mac SDK's Catalyst side is used.
 
     A program for apps is arm64 on every chip, as the apps are. What goes into iOS's own programs has to be arm64e too, which they are
     from the A12 on."""
     out = OUT / 'device' / name
     out.parent.mkdir(parents=True, exist_ok=True)
-    sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
+    sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'] if minimum is not None else
+                                  ['xcrun', '--show-sdk-path'], text=True).strip()
     parts = []
     for architecture in architectures:
         part = out.with_name(out.name + '.' + architecture)
-        run('clang++' if any(str(s).endswith(('.cpp', '.mm')) for s in sources) else 'clang', '-target', architecture + '-apple-ios16.0-macabi',
+        target = ('%s-apple-ios%d.%d' % (architecture, minimum >> 16, minimum >> 8 & 255)) if minimum is not None else architecture + '-apple-ios16.0-macabi'
+        run('clang++' if any(str(s).endswith(('.cpp', '.mm')) for s in sources) else 'clang', '-target', target,
             '-isysroot', sdk, '-mcpu=' + {'arm64': 'apple-a9', 'arm64e': 'apple-a12'}[architecture], '-fobjc-arc', *sources, *FLAGS, *flags, '-o', part)
         target_platform(part, device=True, minimum=minimum)
         run('strip', '-x', part)
@@ -241,12 +244,13 @@ def main():
         built = {}
         for architecture, (number, root, _embeds, _system) in JAILBREAKS.items():
             minimum = 0x0f0600 if architecture == 'iphoneos-arm64e' else None
+            kit = ('-framework', 'UIKit') if minimum is not None else UIKIT
             built[architecture] = (
                 pool.submit(device, PATCHER, architecture + '/encore-patch', '-std=c++17', '-DENCORE_JAILBREAK=%d' % number,
                             entitlements=HERE / 'patcher/entitlements.plist', minimum=minimum),
                 *(pool.submit(device, [HERE / folder / (name + '.m')], '%s/%s.dylib' % (architecture, name), '-dynamiclib', '-install_name',
                               '%s/%s%s.dylib' % (root, TWEAKS, name), *more, architectures=('arm64', 'arm64e'), minimum=minimum)
-                  for folder, name, more in (('installer', 'EncoreInstaller', ()), ('launch', 'EncoreLaunch', ()), ('cellular', 'EncoreCellular', ()), ('store', 'EncoreStore', (*UIKIT, '-framework', 'QuartzCore')))))
+                  for folder, name, more in (('installer', 'EncoreInstaller', ()), ('launch', 'EncoreLaunch', ()), ('cellular', 'EncoreCellular', ()), ('store', 'EncoreStore', (*kit, '-framework', 'QuartzCore')))))
         host.result()
         for architecture, (patcher, installer, launch, cellular, store) in built.items():
             files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), cellular.result(), data)

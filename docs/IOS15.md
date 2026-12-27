@@ -90,9 +90,13 @@ behavior.
   SpringBoard hooks require the exact verified encodings (`v@:@@@@@` and
   `v@:@@@?`).
 - `scripts/build_ios15_test_package.py` builds a deterministic minimal RootHide
-  test package (`dev.px86.encore-lite` version `0.5.5-ios15test1`) from the
+  test package (`dev.px86.encore-lite` version `0.5.5-ios15test2`) from the
   current patcher, launch hook and iOS 15 library, without needing the missing
   iOS 16/17 build inputs. It is only a device test aid, not the release package.
+  Device binaries with `minimum` set (the RootHide package and this builder) are
+  compiled directly against the iPhoneOS SDK and deployment target, not the
+  Catalyst side; the earlier `0.5.5-ios15test1` build used Catalyst and failed
+  to start on 15.6 because it imported `_objc_release_x19`.
 
 Device results with the earlier temporary fixture-scoped package
 `0.5.4-ios15test2` (built from the iOS 15 branch before the 0.5.5 rebase):
