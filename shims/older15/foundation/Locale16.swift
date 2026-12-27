@@ -231,6 +231,23 @@ extension Locale {
     }
 }
 
+extension Locale {
+    public var language: Locale.EncoreFoundationSeam::Language {
+        let base = String(identifier.split(separator: "@", maxSplits: 1).first ?? "")
+        return Locale.EncoreFoundationSeam::Language(identifier: base.replacingOccurrences(of: "_", with: "-"))
+    }
+
+    public var region: Locale.EncoreFoundationSeam::Region? {
+        language.region
+    }
+
+    public var currency: Locale.EncoreFoundationSeam::Currency? {
+        guard let range = identifier.range(of: "@currency=") else { return nil }
+        let code = identifier[range.upperBound...].prefix { $0 != ";" && $0 != "@" }
+        return code.isEmpty ? nil : Locale.EncoreFoundationSeam::Currency(String(code))
+    }
+}
+
 extension Locale.EncoreFoundationSeam::LanguageCode {
     public static let unidentified = Self("und")
     public static let uncoded = Self("mis")
@@ -380,6 +397,10 @@ private func _encoreICULanguageTag(_ identifier: String) -> String? {
 }
 
 extension Locale.EncoreFoundationSeam::Language {
+    public var characterDirection: NSLocale.LanguageDirection {
+        NSLocale.characterDirection(forLanguage: _identifier)
+    }
+
     public var region: Locale.EncoreFoundationSeam::Region? {
         parts.dropFirst().first { part in
             (part.count == 2 && part.allSatisfy(\.isLetter))
