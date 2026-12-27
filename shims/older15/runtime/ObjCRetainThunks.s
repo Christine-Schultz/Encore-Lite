@@ -52,6 +52,11 @@ _objc_retain_x10:
     mov x0, x10
     b _objc_retain
 
+.globl _objc_retain_x11
+_objc_retain_x11:
+    mov x0, x11
+    b _objc_retain
+
 .globl _objc_retain_x19
 _objc_retain_x19:
     mov x0, x19
