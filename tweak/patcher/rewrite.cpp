@@ -434,7 +434,8 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
     // A symbol its iOS 16 library lacks but a Swift overlay exports: newer systems moved overlay code into frameworks.
     auto movedProvider = [&](const Import &e) -> std::string {
         const std::string &path = e.library, &n = e.name;
-        if (path == S.compatPath || !isSystem(path) || inExports(n)) return "";
+        if (path == S.compatPath || !isSystem(path)) return "";
+        if (!S.preferHostProviders && inExports(n)) return "";
         const auto leaf = encore_library_leaf(path);
         if (sys.listed(path) ? sys.has(path, n) : !(known(found.missing, leaf, n) || unavailable(path, leaf, found, sys))) return "";
         // iOS 18 split SwiftUI in two. Xcode links the half through the whole, other tools name it directly.
@@ -462,7 +463,8 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (!eligible(e)) continue;
         if (!e.weak && !(forced.count(e.name) && inExports(e.name))) {
             std::string leaf = encore_library_leaf(e.library);
-            if (inOverlay(leaf, e.name) && !inExports(e.name) && !reexportOverlays.count(leaf)) directOverlays.insert(leaf);
+            if (inOverlay(leaf, e.name) && (!inExports(e.name) || S.preferHostProviders) && !reexportOverlays.count(leaf))
+                directOverlays.insert(leaf);
         }
         std::string moved = movedProvider(e);
         if (moved.empty() && !overlayLeaf(returnedTo(e)).empty()) moved = returnedTo(e);
@@ -536,9 +538,13 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (forced.count(n) && inExports(n)) { setOrdinal(data, e, compat); report.redirected++; continue; }
         bool overlay = inOverlay(leaf, n);
         if (!missingHere(e, leaf, overlay)) continue;
+        std::string moved = movedProvider(e);
+        if (S.preferHostProviders) {
+            if (overlay) { setOrdinal(data, e, overlayOrdinal("/usr/lib/swift/libswift" + leaf + ".dylib")); report.redirected++; continue; }
+            if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; continue; }
+        }
         if (inExports(n)) { setOrdinal(data, e, compat); report.redirected++; continue; }
         if (overlay) { setOrdinal(data, e, overlayOrdinal("/usr/lib/swift/libswift" + leaf + ".dylib")); report.redirected++; continue; }
-        std::string moved = movedProvider(e);
         if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; continue; }
         if (e.format == 4) continue;                         // nobody has it: its name cannot be changed here
         // Async function pointer / its async function, missing on iOS 16: NULL is fatal (the caller reads the

@@ -18,7 +18,7 @@
 #import <Foundation/Foundation.h>
 #import "../Localization.h"
 #import "../AppleApps.h"
-#import "../Capabilities.h"
+#import "../System.h"
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
@@ -1436,7 +1436,6 @@ static NSString *separately(const App &a, NSString *what) {
 }
 static void separately(const App &a, bool update, bool settle) { separately(a, update ? @"update" : settle ? @"settle" : @"patch"); }
 static int one(NSString *identifier, NSString *what, NSString *reason) {
-    if (!ELCapabilityEnabled([what isEqual:@"export"] ? ELCapExport : ELCapPatch)) fail(@"%@ is not supported on %@", what, ELSystemName());
     try {
         App a = findApp(identifier);
         if ([what isEqual:@"export"]) { if (![exportApp(a) writeToFile:reason atomically:YES encoding:NSUTF8StringEncoding error:nil]) fail(@"cannot write %@", reason); }
@@ -1914,12 +1913,7 @@ int main(int argc, char **argv) {
             if ([command isEqual:@"restore"] && argc == 3) { int l = lockState(); restoreApp(args[2]); setSkipped(args[2], true); close(l); return 0; }
             if ([command isEqual:@"restore-all"] && argc == 2) { int l = lockState(), r = restoreAll(); close(l); return r; }
             if ([command isEqual:@"one"] && argc == 5) return one(args[2], args[3], args[4]);          // for auto, which has the lock
-            if ([command isEqual:@"auto"] && argc == 2) {
-                needsSystem();
-                if (!ELCapabilityEnabled(ELCapAutomatic)) return 0;
-                if (nothingNew()) return 0;
-                stayAlive(); int l = lockState(), r = automatic(); close(l); return r;
-            }
+            if ([command isEqual:@"auto"] && argc == 2) { needsSystem(); if (nothingNew()) return 0; stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
             if ([command isEqual:@"metallib"] && argc == 4) {
                 MetallibResult r = retarget(args[2]);
                 say(@"%d converted, %d left", r.converted, r.failed); for (auto &w : r.reasons) say(@"  %s", w.c_str());
@@ -1942,12 +1936,15 @@ int main(int argc, char **argv) {
             }
             if ([command isEqual:@"rewrite"] && argc >= 6) {
                 RewriteSettings settings = settingsFrom(args[4], args[5]); Findings found; NSString *tbds = nil, *embed = nil; bool again = false, moves = false;
-                for (int i = 6; i + 1 < argc; i += 2) {
+                for (int i = 6; i < argc; i++) {
+                    if ([args[i] isEqual:@"--prefer-host"]) { settings.preferHostProviders = true; continue; }
+                    if ([args[i] isEqual:@"--again"]) { again = true; continue; }
+                    if ([args[i] isEqual:@"--relocate"]) { moves = true; continue; }
+                    if (i + 1 >= argc) break;
                     if ([args[i] isEqual:@"--tbds"]) tbds = args[i + 1];
                     if ([args[i] isEqual:@"--embed"]) embed = args[i + 1];
-                    if ([args[i] isEqual:@"--again"]) again = true;
-                    if ([args[i] isEqual:@"--relocate"]) moves = true;
                     if ([args[i] isEqual:@"--findings"]) { std::ifstream in(args[i + 1].fileSystemRepresentation); if (!in) fail(@"missing %@", args[i + 1]); addFindings(found, in); }
+                    i++;
                 }
                 auto exports = tbds ? encore_tbd_exports(tbds.fileSystemRepresentation) : encore_cache_exports();
                 std::set<std::string> libraries;
