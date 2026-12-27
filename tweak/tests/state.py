@@ -247,7 +247,7 @@ def isolated(phone):
 
 
 def trialPolicy(phone):
-    """iOS 15.6 allows the fixture and exact trial builds only; wrong builds and unrelated apps stay invisible and untouched."""
+    """iOS 15.6 default-denies non-fixture apps; the former Amazon trial and unrelated apps stay untouched."""
     phone.more = {'ENCORE_TEST_IOS': '15.6'}
     patched = '@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'
     fixture = phone.app('F', identifier=FIXTURE, minimum='15.6', encrypted=False, load=patched)
@@ -257,12 +257,12 @@ def trialPolicy(phone):
                       version='910926.1')
     unrelated = phone.app('U', identifier='com.example.unrelated', minimum='16.0', encrypted=False, load=patched)
     before = {p: snapshot(p) for p in (fixture, amazon, wrong, unrelated)}
-    whole(phone, 'iOS 15 trial policy')
-    assert phone.listed() == {FIXTURE, 'com.amazon.Amazon'}, phone.listed()
-    assert all(snapshot(p) == before[p] for p in before), 'trial policy changed an app'
+    whole(phone, 'iOS 15 default-deny policy')
+    assert phone.listed() == {FIXTURE}, phone.listed()
+    assert all(snapshot(p) == before[p] for p in before), 'policy changed an app'
     status = {a['id']: a for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}
-    assert set(status) == {FIXTURE, 'com.amazon.Amazon'}, status
-    quiet(phone, 'iOS 15 after trial policy')
+    assert set(status) == {FIXTURE}, status
+    quiet(phone, 'iOS 15 after default-deny policy')
 
 
 def exportBlocked(phone):

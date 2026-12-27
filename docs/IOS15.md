@@ -89,18 +89,19 @@ behavior.
   builds and stale waiting records are neither listed nor held, and export is
   refused before any mutation. SpringBoard hooks require the exact verified
   encodings (`v@:@@@@@` and `v@:@@@?`).
-- `tweak/Capabilities.h` holds the compiled default-deny iOS 15 trial list:
-  `com.amazon.Amazon` build `910926.0` (27.21.2, min iOS 16.0), alongside the
-  separately handled `dev.px86.encorecompatpatched` fixture. Amazon preflight
-  found 130 arm64 binaries, none encrypted or malformed; 2 classic-fixup
-  frameworks (`AmazonIVSPlayer`, `VoiceSDK`) that the C++ patcher leaves alone
-  if they need no rewrite, and 7 app extensions (`WidgetKit`, share, action,
-  Live Activity, notification) that remain unsupported on iOS 15.6. The main
-  executable redirects 116 imports and weak-links 28 missing symbols; it
-  strongly loads `_AppIntents_UIKit`, which the iOS 15 host tables do not ship
-  and the patcher weakens. Amazon is a high-risk trial, not a general allowlist.
+- `tweak/Capabilities.h` holds the compiled default-deny iOS 15 trial list;
+  no trial app is enabled now, and only the separately handled
+  `dev.px86.encorecompatpatched` fixture is allowed. The Amazon 27.21.2
+  (`com.amazon.Amazon`, build `910926.0`) trial was restored after it proved
+  unstable: patching its 130 binaries and 7 unsupported extensions exposed
+  missing Swift/Foundation ABI pieces (`Array._bridgeToObjectiveC` recursion,
+  `URL.DirectoryHint`, Locale/LocalizedStringResource) and still crashed later
+  in `ASKServiceLocatorImpl`/WebKit delegate forwarding. Those fixes remain in
+  the shared iOS 15 library and rewriter, but Amazon must not be allowlisted
+  again without a clean lifecycle and crash-free trial. Future trials should
+  be lightweight, extension-free apps with exact bundle/build entries.
 - `scripts/build_ios15_test_package.py` builds a deterministic minimal RootHide
-  test package (`dev.px86.encore-lite` version `0.5.5-ios15test6`) from the
+  test package (`dev.px86.encore-lite` version `0.5.5-ios15test7`) from the
   current patcher, launch hook and iOS 15 library, without needing the missing
   iOS 16/17 build inputs. It is only a device test aid, not the release package.
   Device binaries with `minimum` set (the RootHide package and this builder) are

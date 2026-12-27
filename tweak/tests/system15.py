@@ -71,7 +71,7 @@ def main():
             got = run(['here'], env={**os.environ, **env})
             assert got == want, (env, got, want)
         allow = subprocess.check_output([binary, 'here'], text=True, env={**os.environ, 'ENCORE_SYSTEM': '15.6'}).split()
-        assert allow[-4:] == ['1', '0', '1', '0'], allow
+        assert allow[-4:] == ['1', '0', '0', '0'], allow
         allow = subprocess.check_output([binary, 'here'], text=True, env={**os.environ, 'ENCORE_SYSTEM': '16'}).split()
         assert allow[-4:] == ['1', '1', '1', '1'], allow
         print('%d host-selection cases passed' % (len(cases) + 9))
