@@ -98,23 +98,29 @@ behavior.
   Catalyst side; the earlier `0.5.5-ios15test1` build used Catalyst and failed
   to start on 15.6 because it imported `_objc_release_x19`.
 
-Device results with the earlier temporary fixture-scoped package
-`0.5.4-ios15test2` (built from the iOS 15 branch before the 0.5.5 rebase):
+Device results with the package built from the rebased tree
+(`0.5.5-ios15test2`, `scripts/build_ios15_test_package.py`) on iPhone X iOS 15.6
+(19G71):
 
-- On iPhone X iOS 15.6 (19G71), the unified RootHide test patcher auto-patched
-  the 1.7 (8) fixture: 52 redirected, 0 weak, embedded
-  `Frameworks/encore-lite/EncoreApps16.dylib`, PASS 18/18 bindings, launch 8,
-  installation UUID `975ECA99-08E9-4352-94AF-F2FE907B4132`.
+- The patcher daemon auto-patched the 1.7 (8) fixture: 52 redirected, 0 weak,
+  0 stand-ins, embedded `Frameworks/encore-lite/EncoreApps16.dylib`
+  (`def29cee...`), PASS 18/18 bindings, installation UUID
+  `975ECA99-08E9-4352-94AF-F2FE907B4132`.
 - `encore-patch restore` restored the kept original executable byte-for-byte
-  (`291dc109...`), removed the embedded library and `_TrollStoreLite`, and left
-  the unrelated `EncoreProbe15` hash `3e4070c6...` unchanged.
-- With the fixture restored and pending, `EncoreLaunch` loaded in SpringBoard on
-  15.6 with both method hooks installed (`v@:@@@@@` and `v@:@@@?`), showed
-  "Is Not Ready Yet", then auto-dismissed after the daemon reloaded and
-  re-patched; the next launch passed.
+  (`291dc109...`), removed the embedded library and `_TrollStoreLite`, removed
+  the record, set the persistent skip and published the fixture in `left`; the
+  unrelated `EncoreProbe15` hash `3e4070c6...` stayed unchanged.
+- With the skip and launch state cleared and the fixture pending, opening it
+  showed "Is Not Ready Yet" and did not start the app (launch count stayed at
+  10, no crash report).
+- Reloading the daemon re-patched the fixture (52 redirected, 0 weak,
+  0 stand-ins), cleared the pending launch state and recreated `_TrollStoreLite`;
+  the next launch started the app (launch count 11) and the control hash stayed
+  unchanged.
 
-The package built from the rebased tree with the script still needs the same
-device acceptance run; the results above do not claim that run yet.
+The earlier temporary package `0.5.4-ios15test2` was built before the 0.5.5
+rebase and showed the same fixture behavior; the failures above it came from
+the superseded Catalyst-built `0.5.5-ios15test1` package.
 
 The full upstream package build still needs the iOS 17 reference caches and
 other optional components (App Store installer/decryption/control app) on its
@@ -293,10 +299,10 @@ Encore.
 
 The iOS 15.6 library, shared host selection/capability gates, fixture-scoped
 patcher, RootHide package layout, SpringBoard launch gating and isolation
-guards are integrated. Next: install and retest the package built from the
-rebased tree, trial one genuine unencrypted iOS 16 app through a compiled
-default-deny policy, and later enable and verify the remaining shared package
-features for 15.6 (control app, export, widgets, App Store installer hooks and
-decryption). Run the full unified package build where the iOS 17 reference
-inputs are available. Todoist or Buffer are the lightest upstream-tested
-candidates for a real app trial.
+guards are integrated and accepted on the fixture with the package built from
+the rebased tree. Next: trial one genuine unencrypted iOS 16 app through a
+compiled default-deny policy (prefer a lightweight app without extensions;
+Amazon 27.21.2 is much heavier and remains disabled), and later enable and
+verify the remaining shared package features for 15.6 (control app, export,
+widgets, App Store installer hooks and decryption). Run the full unified
+package build where the iOS 17 reference inputs are available.
