@@ -105,7 +105,7 @@ bool plainFunction(const std::string &name) {
     if (starts(name, "_OBJC_")) return false;
     if (starts(name, "_$s")) {
         for (const char *async : {"YaF", "YaK", "YaA"}) if (name.find(async) != std::string::npos) return false;
-        for (const char *data : {"Mn", "Mp", "Mc", "MV", "VN", "ON", "CN", "WP", "Wl", "Tl", "Tq", "Tn", "QOMQ", "Mo", "MF", "Ml", "TL", "Tb", "Tu", "vM", "vr"})
+        for (const char *data : {"Mn", "Mp", "Mc", "MV", "VN", "ON", "CN", "WP", "Wl", "Tl", "Tq", "Tn", "QOMQ", "FWC", "Mo", "MF", "Ml", "TL", "Tb", "Tu", "vM", "vr"})
             if (ends(name, data)) return false;
     }
     return true;

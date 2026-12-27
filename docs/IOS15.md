@@ -100,7 +100,7 @@ behavior.
   strongly loads `_AppIntents_UIKit`, which the iOS 15 host tables do not ship
   and the patcher weakens. Amazon is a high-risk trial, not a general allowlist.
 - `scripts/build_ios15_test_package.py` builds a deterministic minimal RootHide
-  test package (`dev.px86.encore-lite` version `0.5.5-ios15test4`) from the
+  test package (`dev.px86.encore-lite` version `0.5.5-ios15test5`) from the
   current patcher, launch hook and iOS 15 library, without needing the missing
   iOS 16/17 build inputs. It is only a device test aid, not the release package.
   Device binaries with `minimum` set (the RootHide package and this builder) are

@@ -66,5 +66,22 @@ class FoundationRoutingTests(unittest.TestCase):
             self.assertIn("'_uloc_toLanguageTag'", icu)
 
 
+class UrlTrialTests(unittest.TestCase):
+    def test_enum_case_tags_are_not_functions(self):
+        import rewrite_app
+        self.assertFalse(rewrite_app.plain_function_name(
+            '_$s10Foundation3URLV13DirectoryHintO02isC0yA2EmFWC'))
+        self.assertTrue(rewrite_app.plain_function_name(
+            '_$s10Foundation3URLV13DirectoryHintOMa'))
+
+    def test_url16_symbols_are_exported(self):
+        symbols = set((Path(__file__).resolve().parents[1] / 'shims/mobile/foundation.txt').read_text().split())
+        for symbol in ('_$s10Foundation3URLV13DirectoryHintOMa',
+                       '_$s10Foundation3URLV13DirectoryHintO02isC0yA2EmFWC',
+                       '_$s10Foundation3URLV9appending9component13directoryHintACx_AC09DirectoryF0OtSyRzlF',
+                       '_$s10Foundation3URLV6append4path13directoryHintyx_AC09DirectoryF0OtSyRzlF'):
+            self.assertIn(symbol, symbols)
+
+
 if __name__ == '__main__':
     unittest.main()
