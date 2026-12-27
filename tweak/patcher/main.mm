@@ -18,7 +18,7 @@
 #import <Foundation/Foundation.h>
 #import "../Localization.h"
 #import "../AppleApps.h"
-#import "../System.h"
+#import "../Capabilities.h"
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
@@ -1436,6 +1436,7 @@ static NSString *separately(const App &a, NSString *what) {
 }
 static void separately(const App &a, bool update, bool settle) { separately(a, update ? @"update" : settle ? @"settle" : @"patch"); }
 static int one(NSString *identifier, NSString *what, NSString *reason) {
+    if (!ELCapabilityEnabled([what isEqual:@"export"] ? ELCapExport : ELCapPatch)) fail(@"%@ is not supported on %@", what, ELSystemName());
     try {
         App a = findApp(identifier);
         if ([what isEqual:@"export"]) { if (![exportApp(a) writeToFile:reason atomically:YES encoding:NSUTF8StringEncoding error:nil]) fail(@"cannot write %@", reason); }
@@ -1908,12 +1909,17 @@ int main(int argc, char **argv) {
             if ([command isEqual:@"notify"] && argc == 5) return postNotification(args[2], args[3], args[4]);
             if ([command isEqual:@"probe"] && argc == 3) return probe(args[2]);
             if ([command isEqual:@"needs"] && argc <= 3) return needs(argc == 3 ? args[2] : nil);
-            if ([command isEqual:@"patch"] && argc == 3) { needsSystem(); int l = lockState(); setSkipped(args[2], false); patchApp(patchedAnyway(findApp(args[2]))); publishNow(); close(l); return 0; }
-            if ([command isEqual:@"export"] && argc == 3) { needsSystem(); int l = lockState(); NSString *ipa = exportApp(findApp(args[2])); close(l); puts(ipa.UTF8String); return 0; }
+            if ([command isEqual:@"patch"] && argc == 3) { needsSystem(); if (!ELCapabilityEnabled(ELCapPatch)) fail(@"patching is not supported on %@", ELSystemName()); int l = lockState(); setSkipped(args[2], false); patchApp(patchedAnyway(findApp(args[2]))); publishNow(); close(l); return 0; }
+            if ([command isEqual:@"export"] && argc == 3) { needsSystem(); if (!ELCapabilityEnabled(ELCapExport)) fail(@"exporting is not supported on %@", ELSystemName()); int l = lockState(); NSString *ipa = exportApp(findApp(args[2])); close(l); puts(ipa.UTF8String); return 0; }
             if ([command isEqual:@"restore"] && argc == 3) { int l = lockState(); restoreApp(args[2]); setSkipped(args[2], true); close(l); return 0; }
             if ([command isEqual:@"restore-all"] && argc == 2) { int l = lockState(), r = restoreAll(); close(l); return r; }
             if ([command isEqual:@"one"] && argc == 5) return one(args[2], args[3], args[4]);          // for auto, which has the lock
-            if ([command isEqual:@"auto"] && argc == 2) { needsSystem(); if (nothingNew()) return 0; stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
+            if ([command isEqual:@"auto"] && argc == 2) {
+                needsSystem();
+                if (!ELCapabilityEnabled(ELCapAutomatic)) return 0;
+                if (nothingNew()) return 0;
+                stayAlive(); int l = lockState(), r = automatic(); close(l); return r;
+            }
             if ([command isEqual:@"metallib"] && argc == 4) {
                 MetallibResult r = retarget(args[2]);
                 say(@"%d converted, %d left", r.converted, r.failed); for (auto &w : r.reasons) say(@"  %s", w.c_str());

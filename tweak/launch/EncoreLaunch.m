@@ -4,7 +4,7 @@
 // meanwhile disturbs the decryption, which launches it too. The decryption's own launches are suspended ones and pass.
 #import "Waiting.h"
 #import "../Localization.h"
-#import "../System.h"
+#import "../Capabilities.h"
 #include <dlfcn.h>
 #include <errno.h>
 #include <notify.h>
@@ -102,7 +102,7 @@ static void watchWithoutHooks(int pid, int looks) {
 
 __attribute__((constructor)) static void start(void) {
     @autoreleasepool {
-        if (!ELSystemHere()) return;
+        if (!ELCapabilityEnabled(ELCapLaunchGating)) return;
         static int notices;
         notify_register_dispatch("dev.px86.encore-lite.no-hooks", &notices, dispatch_get_main_queue(), ^(int token) {
             uint64_t pid = 0;
