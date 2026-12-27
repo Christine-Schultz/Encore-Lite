@@ -82,6 +82,23 @@ class UrlTrialTests(unittest.TestCase):
                        '_$s10Foundation3URLV6append4path13directoryHintyx_AC09DirectoryF0OtSyRzlF'):
             self.assertIn(symbol, symbols)
 
+    def test_locale_measurement_symbols_are_exported(self):
+        symbols = set((Path(__file__).resolve().parents[1] / 'shims/mobile/foundation.txt').read_text().split())
+        for symbol in ('_$s10Foundation6LocaleV17MeasurementSystemV2eeoiySbAE_AEtFZ',
+                       '_$s10Foundation6LocaleV17MeasurementSystemV2ukAEvgZ',
+                       '_$s10Foundation6LocaleV17MeasurementSystemV2usAEvgZ',
+                       '_$s10Foundation6LocaleV17measurementSystemAC011MeasurementD0Vvg'):
+            self.assertIn(symbol, symbols)
+
+    def test_ios15_swiftui_aliases(self):
+        root = Path(__file__).resolve().parents[1]
+        aliases = (root / 'shims/missing/swiftui/aliases15.txt').read_text()
+        self.assertIn('_$s7SwiftUI17EnvironmentValuesV4tintAA13AnyShapeStyleVSgvg', aliases)
+        self.assertIn('_$s7SwiftUI21ToolbarContentBuilderV11buildEither5first', aliases)
+        build = (root / 'scripts/build_missing.py').read_text()
+        self.assertIn('Ios16Conditional.swift', build)
+        self.assertIn('_$s7SwiftUI19_ConditionalContentVyxq_GAA07ToolbarD0A2aERzAaER_rlMc', build)
+
 
 if __name__ == '__main__':
     unittest.main()

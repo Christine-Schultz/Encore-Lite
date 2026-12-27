@@ -238,16 +238,56 @@ def compile_objects(work, modern=False, ios15=False):
     else:
         # The generated names of an app's pictures: a type whose name the SDK keeps to itself.
         module('EncoreDTS', ROOT / 'shims/resources/dts.swift', 'DeveloperToolsSupport')
-        sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in ('Keyframes', 'Animators', 'Scrolling', 'Shaders', 'ShaderEffects', 'Styles',
-                                    'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'MoreAPI', 'Later', 'AnimatorModifiers',
-                                    'GestureRepresentable')], 'swiftui.o', 'SwiftUI')
+        swiftui_sources = ['Keyframes', 'Animators', 'Scrolling', 'Shaders', 'ShaderEffects', 'Styles',
+                           'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'MoreAPI', 'Later', 'AnimatorModifiers',
+                           'GestureRepresentable']
+        if ios15:
+            swiftui_sources.append('Ios16')
+        sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in swiftui_sources], 'swiftui.o', 'SwiftUI')
+        if ios15:
+            # _ConditionalContent's iOS 16 ToolbarContent conformance is absent on iOS 15. Compile a stand-in with the
+            # same frozen layout, rename its conformance descriptor to SwiftUI's name (with a pointer to SwiftUI's
+            # generic type descriptor), and keep the rest of the stand-in under this module's own symbols.
+            def conditional_conformance():
+                asm = 'ios16-conditional.s'
+                run(swift + cat + ['-module-name', 'EncoreIos16Toolbar', '-emit-assembly',
+                                   SRC / 'swiftui/Ios16Conditional.swift', '-o', asm])
+                text = (work / asm).read_text()
+                labels = re.findall(r'^(_\$s\w+Mc):$', text, re.M)
+                demangled = subprocess.run(['xcrun', 'swift-demangle'], input='\n'.join(labels),
+                                           capture_output=True, text=True, check=True).stdout
+                ours = None
+                for label, line in zip(labels, demangled.splitlines()):
+                    if ('protocol conformance descriptor' in line and 'EncoreToolbarConditional' in line
+                            and 'SwiftUI.ToolbarContent' in line):
+                        ours = label
+                        break
+                assert ours, 'missing _ConditionalContent ToolbarContent conformance'
+                real = '_$s7SwiftUI19_ConditionalContentVyxq_GAA07ToolbarD0A2aERzAaER_rlMc'
+                before, record = text.split('\n%s:\n' % ours)
+                protocol_line, type_line, table, flags, rest = record.split('\n', 4)
+                assert type_line.startswith('\t.long\t') and flags.startswith('\t.long\t'), (type_line, flags)
+                pointer = 'l_encore_conditional_type'
+                type_line = '\t.long\t%s-%s-4' % (pointer, ours)
+                flags = '\t.long\t%d' % ((int(flags.split()[1]) & ~0x38) | (1 << 3))
+                text = '\n'.join((before, ours + ':', protocol_line, type_line, table, flags, rest))
+                text = re.sub(re.escape(ours) + r'(?![\w$])', lambda _: real, text)
+                text += ('\n\t.section\t__DATA,__const\n\t.p2align\t3\n%s:\n\t.quad\t_$s7SwiftUI19_ConditionalContentVMn\n'
+                         % pointer)
+                (work / asm).write_text(text)
+                run(['clang', '-target', 'arm64-apple-ios16.0-macabi', '-c', asm, '-o', 'ios16-conditional.o'])
+                target_platform(work / 'ios16-conditional.o')
+            objects.append(work / 'ios16-conditional.o')
+            pending.append(compilers.submit(conditional_conformance))
         if not ios15:
             sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')
         sw('EncoreWidgetKitMissing', ['swiftui/Controls.swift'], 'widgetkit.o', 'WidgetKit')
         sw('EncoreMapKitMissing', ['swiftui/MapKitContent.swift'], 'mapkit.o', '_MapKit_SwiftUI', extra=checks_off)
         overlay_off = ['-Xfrontend', '-disable-cross-import-overlays']
-        sw('EncoreStoreUI', ['swiftui/StoreKitSubscriptions.swift', *('storeui/%s.swift' % n for n in ('Tasks', 'Products', 'Subscriptions', 'StoreContent'))],
-           'storekit.o', '_StoreKit_SwiftUI', extra=checks_off + overlay_off)
+        storeui_sources = ['swiftui/StoreKitSubscriptions.swift', *('storeui/%s.swift' % n for n in ('Tasks', 'Products', 'Subscriptions', 'StoreContent'))]
+        if ios15:
+            storeui_sources.append('storeui/RequestReview.swift')
+        sw('EncoreStoreUI', storeui_sources, 'storekit.o', '_StoreKit_SwiftUI', extra=checks_off + overlay_off)
         names = [('Dispatch', 'Dispatch'), ('CoreML', 'CoreML'), ('VisionKit', 'VisionKit'), ('CoreTransferable', 'CoreTransferable'), ('Codable', 'Swift'),
                  ('WebKitProxies', 'WebKit'), ('Accessibility', 'Accessibility'), ('PassKitLater', 'PassKit'), ('ToolPicker', 'PencilKit'),
                  ('FileTypes', 'UniformTypeIdentifiers'), ('ShazamKit', 'ShazamKit'), ('Contacts', 'Contacts'), ('HealthAccess', 'HealthKitUI')]
@@ -300,10 +340,13 @@ def compile_objects(work, modern=False, ios15=False):
             objects.append(work / 'swiftui-mesh-alias.o')
         sw('Symbols', ['frameworks/Symbols.swift'], 'Symbols.o', extra=noauto)
         c('swiftui/UIKitGaps.m')
+        alias_lines = (SRC / 'swiftui/aliases.txt').read_text().splitlines()
+        if ios15:
+            alias_lines += (SRC / 'swiftui/aliases15.txt').read_text().splitlines()
         (work / 'swiftui-aliases.s').write_text(''.join(
             '.globl %s\n.set %s, %s\n' % (t, t, s) for t, s in
-            (line.split() for line in (SRC / 'swiftui/aliases.txt').read_text().splitlines()
-             if line.strip() and (not ios15 or '6Charts' not in line))))
+            (line.split() for line in alias_lines
+             if line.strip() and not line.lstrip().startswith('//') and (not ios15 or '6Charts' not in line))))
         run(clang + desk + ['-c', 'swiftui-aliases.s', '-o', 'swiftui-aliases.o'])
         objects.append(work / 'swiftui-aliases.o')
 

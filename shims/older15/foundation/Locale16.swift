@@ -246,6 +246,14 @@ extension Locale {
         let code = identifier[range.upperBound...].prefix { $0 != ";" && $0 != "@" }
         return code.isEmpty ? nil : Locale.EncoreFoundationSeam::Currency(String(code))
     }
+
+    public var measurementSystem: Locale.EncoreFoundationSeam::MeasurementSystem {
+        switch region?.identifier {
+        case "US", "LR", "MM": return .us
+        case "GB": return .uk
+        default: return .metric
+        }
+    }
 }
 
 extension Locale.EncoreFoundationSeam::LanguageCode {
