@@ -97,10 +97,16 @@ class UrlTrialTests(unittest.TestCase):
         self.assertIn('_$s7SwiftUI21ToolbarContentBuilderV11buildEither5first', aliases)
         build = (root / 'scripts/build_missing.py').read_text()
         self.assertIn('Ios16Conditional.swift', build)
+        self.assertIn('Ios15ToolbarBridge.swift', build)
         self.assertIn('_$s7SwiftUI19_ConditionalContentVyxq_GAA07ToolbarD0A2aERzAaER_rlMc', build)
         forced = (root / 'shims/mobile/forced.txt').read_text().split()
         self.assertIn('_$s7SwiftUI15NavigationStackVMn', forced)
         self.assertIn('_$s7SwiftUI15NavigationStackVMa', forced)
+        thunks = (root / 'shims/older15/runtime/ObjCRetainThunks.s').read_text()
+        self.assertIn('_objc_retain_x11:', thunks)
+        bridge = (root / 'shims/missing/swiftui/Ios15ToolbarBridge.swift').read_text()
+        self.assertIn('Base._makeContent', bridge)
+        self.assertNotIn('HStack', bridge)
 
 
 if __name__ == '__main__':

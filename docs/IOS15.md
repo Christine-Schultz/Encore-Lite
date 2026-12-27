@@ -343,9 +343,25 @@ the rebased tree. `0.5.5-ios15test8` patched AIDA64 (`293 redirected, 3 weak,
 two generic arguments. `0.5.5-ios15test9` forces the two `NavigationStack`
 symbols to the compat library; install it, restore/recreate AIDA64's patch
 record if the daemon keeps the old rewrite, verify the new redirect, and test
-launch/navigation/lifecycle/restore. If AIDA64 remains unstable, restore it
-and remove the exact trial entry before ending. Amazon 27.21.2 remains
-disabled. Later enable and verify the remaining shared package features for
-15.6 (control app, export, widgets, App Store installer hooks and decryption),
-and run the full unified package build where the iOS 17 reference inputs are
-available.
+launch/navigation/lifecycle/restore.
+
+With test9 installed, AIDA64 launches and its Home, Diagnostics, Network and
+More tab roots render, but navigation crashes in `AGGraphGetInputValue` via
+`LayoutProxy.layoutComputer.getter` / `StackLayout` while UIKit sizes the
+SwiftUI toolbar hosting view inside `_UITAMICAdaptorView`. The crash root
+matches the old `_ConditionalContent: ToolbarContent` shim's replacement
+`HStack`/`ForEach`/`AnyView` hierarchy. `0.5.5-ios15test10` replaces that
+reconstruction with typed forwarding through the boxed content's native
+`_makeContent`, using the existing `_GraphValue` projection helper:
+`EncoreToolbarItemsContent` holds a boxed `ToolbarContent`, and both the
+conditional conformance and `LimitedAvailabilityToolbarContent` forward the
+original graph inputs and resolved item list. The bridge file is compiled
+into both SwiftUI shim modules for iOS 15 only. Test10 also adds the missing
+`_objc_retain_x11` ARC thunk found on AIDA64's interstitial presentation path
+(the offline rewrite now redirects 295 imports and binds 119 to Encore).
+Navigation, Diagnostics display-test/GPS flows, lifecycle and restore still
+need device validation. If AIDA64 remains unstable, restore it and remove the
+exact trial entry before ending. Amazon 27.21.2 remains disabled. Later enable
+and verify the remaining shared package features for 15.6 (control app,
+export, widgets, App Store installer hooks and decryption), and run the full
+unified package build where the iOS 17 reference inputs are available.

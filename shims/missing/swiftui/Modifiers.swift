@@ -21,6 +21,21 @@ public struct SearchPresentationToolbarBehavior {
 
 // ToolbarContentBuilder wraps content behind `if #available` in this. A generic ToolbarContent cannot be erased
 // on iOS 16, so the items' placements and views are read out of it and rebuilt.
+#if ENCORE_IOS15
+// Apple's is frozen with a single class reference, and clients copy it on that assumption.
+@available(iOS 17.0, *)
+@frozen public struct LimitedAvailabilityToolbarContent: ToolbarContent, CustomizableToolbarContent {
+    @usableFromInline let storage: AnyObject
+
+    public init<Content: ToolbarContent>(erasing content: Content) {
+        storage = EncoreToolbarBox(content)
+    }
+
+    @ToolbarContentBuilder public var body: some CustomizableToolbarContent {
+        EncoreToolbarItemsContent(storage: storage)
+    }
+}
+#else
 @available(iOS 17.0, *)
 final class EncoreToolbarItems {
     struct Item {
@@ -65,6 +80,7 @@ final class EncoreToolbarItems {
         }
     }
 }
+#endif
 
 // MARK: - Magnify gesture
 
