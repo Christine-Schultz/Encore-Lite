@@ -13,7 +13,7 @@ int main(int c, char **v) {
         uint32_t host = ELVersionNumber(@"15.6");
         for (int i = 3; i < c; i++) {
             BOOL waits = encoreWaitsOn(@(v[i]), @(v[1]), @(v[2]), host);
-            puts(waits ? "1" : encoreFailure(@(v[i]), @(v[1])).length ? "2" : "0");
+            puts(waits ? "1" : encoreFailure(@(v[i]), @(v[1]), host).length ? "2" : "0");
         }
     }
 }'''
@@ -50,12 +50,18 @@ with tempfile.TemporaryDirectory() as folder:
     unpatched = app('u', fixture, macho())
     patched = app('p', fixture, macho(load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'))
     unrelated = app('x', 'com.example.unrelated', macho())
+    newer = app('n', 'com.example.encrypted-newer', macho(built=17, encrypted=1), minimum='17.0')
     empty = work / 'empty.plist'
     empty.write_bytes(plistlib.dumps({'left': [], 'failed': {}}))
     left = work / 'left.plist'
     left.write_bytes(plistlib.dumps({'left': [str(unpatched)], 'failed': {}}))
     failed = work / 'failed.plist'
     failed.write_bytes(plistlib.dumps({'left': [str(unpatched)], 'failed': {str(unpatched): 'why'}}))
+    failed_patched = work / 'failed-patched.plist'
+    failed_patched.write_bytes(plistlib.dumps({'left': [], 'failed': {str(patched): 'stale'}}))
+    stale = work / 'stale.plist'
+    stale.write_bytes(plistlib.dumps({'left': [str(newer)], 'waits': [str(newer), str(unrelated)],
+                                      'failed': {str(newer): 'should not stay', str(unrelated): 'nor this'}}))
     marks = work / 'marks'
     marks.mkdir()
     cases = [
@@ -63,7 +69,11 @@ with tempfile.TemporaryDirectory() as folder:
         ('patched fixture', empty, patched, '0'),
         ('restored fixture', left, unpatched, '0'),
         ('failed fixture', failed, unpatched, '2'),
+        ('patched fixture with stale failure', failed_patched, patched, '0'),
         ('unrelated', empty, unrelated, '0'),
+        ('unrelated with stale records', stale, unrelated, '0'),
+        ('encrypted newer', empty, newer, '0'),
+        ('encrypted newer with stale records', stale, newer, '0'),
         ('missing state still holds fixture', work / 'none.plist', unpatched, '1'),
     ]
     for label, state, path, want in cases:

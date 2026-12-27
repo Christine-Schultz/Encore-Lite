@@ -1226,6 +1226,7 @@ static int exportFolder() {
     fail(@"cannot create %@", kExports);
 }
 static NSString *exportApp(const App &a) {
+    if (!ELCapabilityEnabled(ELCapExport)) fail(@"exporting is not supported on %@", ELSystemName());
     const Condition condition = conditionOf(a); const bool again = condition == Patched;
     if (condition == Unreadable) fail(@"%@ cannot be read", a.name);
     if (condition == Foreign || (!a.needsNewer && !again)) fail(@"%@ is not one that Encore Lite patches", a.name);
@@ -1459,6 +1460,8 @@ static NSString *separately(const App &a, NSString *what) {
 static void separately(const App &a, bool update, bool settle) { separately(a, update ? @"update" : settle ? @"settle" : @"patch"); }
 static int one(NSString *identifier, NSString *what, NSString *reason) {
     try {
+        if (!ELCapabilityEnabled([what isEqual:@"export"] ? ELCapExport : ELCapPatch))
+            fail(@"%@ is not supported on %@", [what isEqual:@"export"] ? @"exporting" : what, ELSystemName());
         App a = findApp(identifier);
         if (![what isEqual:@"export"]) rejectEncrypted(a);
         if ([what isEqual:@"export"]) { if (![exportApp(a) writeToFile:reason atomically:YES encoding:NSUTF8StringEncoding error:nil]) fail(@"cannot write %@", reason); }
@@ -1687,6 +1690,7 @@ static Folders appFolders(bool &arriving) {
 // (the phone may have been locked), three times for each version.
 // Says whether another pass is needed: launchd does not report apps that arrive meanwhile.
 static bool automaticPass() {
+    if (!ELCapabilityEnabled(ELCapAutomatic)) return false;
     shortenLog();
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:kWork error:nil])        // of a killed run
         if ([name hasPrefix:@"encore-patch-"]) remove([kWork stringByAppendingPathComponent:name]);
@@ -1936,7 +1940,7 @@ int main(int argc, char **argv) {
             if ([command isEqual:@"restore"] && argc == 3) { int l = lockState(); restoreApp(args[2]); setSkipped(args[2], true); close(l); return 0; }
             if ([command isEqual:@"restore-all"] && argc == 2) { int l = lockState(), r = restoreAll(); close(l); return r; }
             if ([command isEqual:@"one"] && argc == 5) return one(args[2], args[3], args[4]);          // for auto, which has the lock
-            if ([command isEqual:@"auto"] && argc == 2) { needsSystem(); if (nothingNew()) return 0; stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
+            if ([command isEqual:@"auto"] && argc == 2) { needsSystem(); if (!ELCapabilityEnabled(ELCapAutomatic)) return 0; if (nothingNew()) return 0; stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
             if ([command isEqual:@"metallib"] && argc == 4) {
                 MetallibResult r = retarget(args[2]);
                 say(@"%d converted, %d left", r.converted, r.failed); for (auto &w : r.reasons) say(@"  %s", w.c_str());

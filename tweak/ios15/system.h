@@ -1,5 +1,5 @@
 #pragma once
-// iOS 15.6 (19G71) only for now: one library for the first RootHide target, and no features enabled until each is ported and tested.
+// iOS 15.6 only for now (verified on 19G71; the minor version is the gate): one library for the first RootHide target.
 static const char *const kProvided15[] = {
     "/usr/lib/EncoreApps16.dylib",
 };

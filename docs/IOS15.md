@@ -1,7 +1,9 @@
 # iOS 15.6 development
 
-The first target is iPhone X (arm64) on 15.6, build 19G71. RootHide's package
-label is `iphoneos-arm64e`. The A11 device still runs arm64 code.
+The first target is iPhone X (arm64) on iOS 15.6, verified on build 19G71.
+The runtime gate is the minor version 15.6 (Darwin 21.6.* for
+`iphoneos-arm64e`), not a build-number allowlist. RootHide's package label is
+`iphoneos-arm64e`; the A11 device still runs arm64 code.
 
 ## Independent checks
 
@@ -63,10 +65,11 @@ successful build. The restore images are discarded.
 ## Unified upstream integration
 
 The iOS 15.6 work now lives beside upstream's iOS 16 and iOS 17 halves on one
-branch, based on upstream 0.5.4. `tweak/System.h` registers `kSystem15` for
-15.6 (19G71) with explicit capability bits; only the verified unencrypted
-fixture bundle `dev.px86.encorecompatpatched` is allowed initially. The shared
-hooks, patcher and control app keep their existing iOS 16/17 behavior.
+branch, based on upstream 0.5.5 (`45d16b3`). `tweak/System.h` registers
+`kSystem15` for 15.6 with explicit capability bits; only the verified
+unencrypted fixture bundle `dev.px86.encorecompatpatched` is allowed initially.
+The shared hooks, patcher and control app keep their existing iOS 16/17
+behavior.
 
 - `scripts/build_mobile.py --ios15` builds
   `build/ios15/19G71/compat/EncoreApps16.dylib` with min OS 15.6 and
@@ -76,8 +79,24 @@ hooks, patcher and control app keep their existing iOS 16/17 behavior.
 - `tweak/ios15/parts.py` packages the 15.6 library and tables under
   `/usr/lib/encore-lite/15.6` and `/usr/share/encore-lite/15.6` for
   `iphoneos-arm64e`. Package firmware metadata accepts 15.6 only on RootHide;
-  encrypted input, App Store installer/store hooks, export and widget helpers
-  remain disabled until ported.
+  encrypted input, App Store installer/store hooks, export, control app and
+  widget capacity remain disabled until ported. On Darwin 21 the widget helper
+  exits immediately (with a non-restarting launchd job), `postinst` loads only
+  the patch daemon, and `postinst`/`postrm` skip installer-service resets and
+  `uicache`.
+- On iOS 15.6, discovery, launch gating and failure reporting are scoped to the
+  fixture: unrelated apps, encrypted newer apps and stale waiting records are
+  neither listed nor held, and export is refused before any mutation.
+  SpringBoard hooks require the exact verified encodings (`v@:@@@@@` and
+  `v@:@@@?`).
+- `scripts/build_ios15_test_package.py` builds a deterministic minimal RootHide
+  test package (`dev.px86.encore-lite` version `0.5.5-ios15test1`) from the
+  current patcher, launch hook and iOS 15 library, without needing the missing
+  iOS 16/17 build inputs. It is only a device test aid, not the release package.
+
+Device results with the earlier temporary fixture-scoped package
+`0.5.4-ios15test2` (built from the iOS 15 branch before the 0.5.5 rebase):
+
 - On iPhone X iOS 15.6 (19G71), the unified RootHide test patcher auto-patched
   the 1.7 (8) fixture: 52 redirected, 0 weak, embedded
   `Frameworks/encore-lite/EncoreApps16.dylib`, PASS 18/18 bindings, launch 8,
@@ -90,10 +109,13 @@ hooks, patcher and control app keep their existing iOS 16/17 behavior.
   "Is Not Ready Yet", then auto-dismissed after the daemon reloaded and
   re-patched; the next launch passed.
 
+The package built from the rebased tree with the script still needs the same
+device acceptance run; the results above do not claim that run yet.
+
 The full upstream package build still needs the iOS 17 reference caches and
 other optional components (App Store installer/decryption/control app) on its
-build host. The fixture-scoped RootHide package was built separately for the
-device test.
+build host. The fixture-scoped RootHide package is built separately for device
+testing.
 
 ## Foundation compatibility
 
@@ -266,9 +288,11 @@ Encore.
 ## Remaining work
 
 The iOS 15.6 library, shared host selection/capability gates, fixture-scoped
-patcher, RootHide package layout and SpringBoard launch gating are integrated.
-Next: enable and verify the remaining shared package features for 15.6
-(App Store installer hooks, decryption, control app and export), broaden the
-allowlist to a real unencrypted app, and run the full unified package build
-where the iOS 17 reference inputs are available. Todoist or Buffer are the
-lightest upstream-tested candidates for a real app trial.
+patcher, RootHide package layout, SpringBoard launch gating and isolation
+guards are integrated. Next: install and retest the package built from the
+rebased tree, trial one genuine unencrypted iOS 16 app through a compiled
+default-deny policy, and later enable and verify the remaining shared package
+features for 15.6 (control app, export, widgets, App Store installer hooks and
+decryption). Run the full unified package build where the iOS 17 reference
+inputs are available. Todoist or Buffer are the lightest upstream-tested
+candidates for a real app trial.

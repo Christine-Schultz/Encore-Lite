@@ -22,6 +22,8 @@ def check(architecture):
     data = subprocess.check_output(['ar', '-p', deb, 'control.tar.xz'])
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
         script = archive.extractfile('./preinst').read().decode()
+        postinst = archive.extractfile('./postinst').read().decode()
+        postrm = archive.extractfile('./postrm').read().decode()
         assert archive.getmember('./preinst').mode == 0o755
     # Shell functions take precedence over commands in the jailbreak's PATH.
     script = 'uname() { printf "%s\\n" "$RELEASE"; return "$STATUS"; }\n' + script
@@ -37,6 +39,23 @@ def check(architecture):
             if not accepted:
                 assert ('iOS 15.6' if architecture == 'iphoneos-arm64e' else 'iOS 16') in result.stderr, result.stderr
                 assert (release if release and not status else 'Could not determine') in result.stderr, result.stderr
+    if architecture == 'iphoneos-arm64e':
+        stubs = ('uname() { printf "%s\\n" "$RELEASE"; }\nmkdir() { :; }\nrm() { :; }\n'
+                 'launchctl() { echo "launchctl $*"; }\nkillall() { echo "killall $*"; }\nuicache() { echo "uicache $*"; }\n')
+        job = '/Library/LaunchDaemons/dev.encore.patch.plist'
+        for name, body, arg in (('postinst', postinst, 'configure'), ('postrm', postrm, 'remove')):
+            old = subprocess.run(['/bin/sh', '-c', stubs + body, name, arg], env={'RELEASE': '21.6.0'},
+                                 capture_output=True, text=True, check=True).stdout
+            assert 'killall' not in old and 'uicache' not in old, (name, old)
+            if name == 'postinst':
+                loads = [line for line in old.splitlines() if line.startswith('launchctl load ')]
+                assert loads == ['launchctl load ' + job], loads
+            new = subprocess.run(['/bin/sh', '-c', stubs + body, name, arg], env={'RELEASE': '22.0.0'},
+                                 capture_output=True, text=True, check=True).stdout
+            assert 'killall -9 installd' in new and 'uicache ' in new, (name, new)
+            if name == 'postinst':
+                assert 'launchctl load /Library/LaunchDaemons/dev.encore.widget-memory.plist' in new, new
+                assert 'killall -9 CommCenter' in new, new
     print(deb.name, 'firmware dependency and Darwin release checks passed')
 
 

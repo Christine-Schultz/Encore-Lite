@@ -171,7 +171,8 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
         if p.is_file() and not p.name.startswith('._'):
             files['Applications/EncoreLite.app/' + str(p.relative_to(appdir))] = (p.read_bytes(), 0o755 if p.name == 'EncoreLite' else 0o644)
     jobs = 'Library/LaunchDaemons/%s.plist'
-    files[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', [root + '/usr/libexec/encore-lite/widget-memory'], KeepAlive=True), 0o644)
+    files[jobs % 'dev.encore.widget-memory'] = (job('dev.encore.widget-memory', [root + '/usr/libexec/encore-lite/widget-memory'],
+                                                    KeepAlive={'SuccessfulExit': False}), 0o644)
     files[jobs % 'dev.encore.patch'] = (job(
         'dev.encore.patch', [root + '/usr/bin/encore-patch', 'auto'], WatchPaths=[system + '/var/containers/Bundle/Application', system + '/private/var/tmp/encore-choices'], StartInterval=1800,
         ProcessType='Interactive', EnablePressuredExit=False, StandardOutPath=root + '/var/log/encore-patch.log',
