@@ -32,12 +32,12 @@ class Phone:
                                        env={**os.environ, 'ENCORE_TEST_ROOT': str(self.root), 'ENCORE_SYSTEM': self.system, **self.more}).returncode
         return time.time() - began > 3.5
 
-    def app(self, uuid, program=True, *, identifier=None, minimum='99.0', encrypted=True, load=None):
+    def app(self, uuid, program=True, *, identifier=None, minimum='99.0', encrypted=True, load=None, version='1'):
         """One for an iOS that no Mac has either: it is listed, and nothing is done to it."""
         path = self.apps / uuid / 'App.app'
         path.mkdir(parents=True)
         (path / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'App', 'CFBundleIdentifier': identifier or 'com.example.' + uuid.lower(),
-                                                          'MinimumOSVersion': minimum, 'CFBundleVersion': '1'}))
+                                                          'MinimumOSVersion': minimum, 'CFBundleVersion': version}))
         if program:
             self.program(path, encrypted=encrypted, load=load)
         return path
@@ -246,6 +246,25 @@ def isolated(phone):
     quiet(phone, 'iOS 15 after an unrelated app')
 
 
+def trialPolicy(phone):
+    """iOS 15.6 allows the fixture and exact trial builds only; wrong builds and unrelated apps stay invisible and untouched."""
+    phone.more = {'ENCORE_TEST_IOS': '15.6'}
+    patched = '@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'
+    fixture = phone.app('F', identifier=FIXTURE, minimum='15.6', encrypted=False, load=patched)
+    amazon = phone.app('A', identifier='com.amazon.Amazon', minimum='16.0', encrypted=False, load=patched,
+                       version='910926.0')
+    wrong = phone.app('W', identifier='com.amazon.Amazon', minimum='16.0', encrypted=False, load=patched,
+                      version='910926.1')
+    unrelated = phone.app('U', identifier='com.example.unrelated', minimum='16.0', encrypted=False, load=patched)
+    before = {p: snapshot(p) for p in (fixture, amazon, wrong, unrelated)}
+    whole(phone, 'iOS 15 trial policy')
+    assert phone.listed() == {FIXTURE, 'com.amazon.Amazon'}, phone.listed()
+    assert all(snapshot(p) == before[p] for p in before), 'trial policy changed an app'
+    status = {a['id']: a for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}
+    assert set(status) == {FIXTURE, 'com.amazon.Amazon'}, status
+    quiet(phone, 'iOS 15 after trial policy')
+
+
 def exportBlocked(phone):
     """Export fails before mutation both from the command line and from a queued request."""
     phone.more = {'ENCORE_TEST_IOS': '15.6'}
@@ -267,7 +286,7 @@ def exportBlocked(phone):
 
 def main():
     cases = [(c, '16') for c in (anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (nowhere, late, arrival, anyway)]
-    cases += [(c, '15.6') for c in (isolated, exportBlocked)]
+    cases += [(c, '15.6') for c in (isolated, trialPolicy, exportBlocked)]
 
     def one(case):
         with tempfile.TemporaryDirectory(prefix='encore-state') as d:

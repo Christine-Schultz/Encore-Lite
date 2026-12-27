@@ -641,7 +641,7 @@ static std::vector<App> installedApps() {
             NSString *path = [folder stringByAppendingPathComponent:n]; NSDictionary *i = infoOf(path);
             App a = {path, text(i[@"CFBundleIdentifier"]), text(i[@"CFBundleDisplayName"] ?: i[@"CFBundleName"]), text(i[@"CFBundleVersion"]), text(i[@"MinimumOSVersion"]), text(i[@"CFBundleExecutable"]), 0, false, false, false, false, false, false};
             if (!a.identifier.length || !a.executable.length) continue;
-            if (!ELBundleAllowed(a.identifier)) continue;
+            if (!ELBundleAllowed(a.identifier, a.version)) continue;
             if (!a.name.length) a.name = n.stringByDeletingPathExtension;
             const uint32_t minimum = ELVersionNumber(a.minimum);
             a.major = minimum >> 16;
@@ -653,9 +653,9 @@ static std::vector<App> installedApps() {
             // Info.plist may ask for more than the program does: the App Store thins apps for the iOS that the phone reports and puts
             // that there. Such an app runs here as it is. One that was patched although it does is still looked after.
             uint32_t built = 0;
-            if ((host >> 16) == 15) {
-                // The first iOS 15.6 milestone patches only the allowlisted unencrypted fixture, even though its Info.plist
-                // already says 15.6. Keep it in the normal update path so rollback and repatching work.
+            if ((host >> 16) == 15 && ELFixtureBundle(a.identifier)) {
+                // The iOS 15.6 fixture is forced through the normal update path even though its Info.plist already says 15.6,
+                // so rollback and repatching work. Trial apps use the ordinary minimum-version path.
                 a.needsNewer = true;
                 a.decrypted = true;
                 a.outside = true;

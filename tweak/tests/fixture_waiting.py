@@ -38,11 +38,11 @@ with tempfile.TemporaryDirectory() as folder:
                     work / 'main.m', '-o', work / 'waits'], check=True)
     root = work / 'containers/Bundle/Application'
 
-    def app(name, identifier, binary, minimum='15.6'):
+    def app(name, identifier, binary, minimum='15.6', version='8'):
         path = root / name / 'App.app'
         path.mkdir(parents=True)
         (path / 'Info.plist').write_bytes(plistlib.dumps({
-            'CFBundleExecutable': 'App', 'CFBundleIdentifier': identifier, 'MinimumOSVersion': minimum}))
+            'CFBundleExecutable': 'App', 'CFBundleIdentifier': identifier, 'MinimumOSVersion': minimum, 'CFBundleVersion': version}))
         (path / 'App').write_bytes(binary)
         return path
 
@@ -51,6 +51,12 @@ with tempfile.TemporaryDirectory() as folder:
     patched = app('p', fixture, macho(load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'))
     unrelated = app('x', 'com.example.unrelated', macho())
     newer = app('n', 'com.example.encrypted-newer', macho(built=17, encrypted=1), minimum='17.0')
+    amazon = app('a', 'com.amazon.Amazon', macho(built=16), minimum='16.0', version='910926.0')
+    amazon_patched = app('ap', 'com.amazon.Amazon', macho(built=16, load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'),
+                         minimum='16.0', version='910926.0')
+    amazon_other = app('ao', 'com.amazon.Amazon', macho(built=16), minimum='16.0', version='910926.1')
+    amazon_failed = work / 'amazon-failed.plist'
+    amazon_failed.write_bytes(plistlib.dumps({'left': [str(amazon)], 'failed': {str(amazon): 'why'}}))
     empty = work / 'empty.plist'
     empty.write_bytes(plistlib.dumps({'left': [], 'failed': {}}))
     left = work / 'left.plist'
@@ -74,6 +80,11 @@ with tempfile.TemporaryDirectory() as folder:
         ('unrelated with stale records', stale, unrelated, '0'),
         ('encrypted newer', empty, newer, '0'),
         ('encrypted newer with stale records', stale, newer, '0'),
+        ('allowed trial pending', empty, amazon, '1'),
+        ('allowed trial patched', empty, amazon_patched, '0'),
+        ('allowed trial wrong build', empty, amazon_other, '0'),
+        ('allowed trial failed', amazon_failed, amazon, '2'),
+        ('wrong build failed record ignored', amazon_failed, amazon_other, '0'),
         ('missing state still holds fixture', work / 'none.plist', unpatched, '1'),
     ]
     for label, state, path, want in cases:
