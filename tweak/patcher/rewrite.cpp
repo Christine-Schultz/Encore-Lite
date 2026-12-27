@@ -461,7 +461,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         forced.erase("_$s10FinanceKit0A5StoreC15isDataAvailableySbAC0E4TypeOFZ");
     for (auto &e : info.entries) {
         if (!eligible(e)) continue;
-        if (!e.weak && !(forced.count(e.name) && inExports(e.name))) {
+        if ((!e.weak || S.preferHostProviders) && !(forced.count(e.name) && inExports(e.name))) {
             std::string leaf = encore_library_leaf(e.library);
             if (inOverlay(leaf, e.name) && (!inExports(e.name) || S.preferHostProviders) && !reexportOverlays.count(leaf))
                 directOverlays.insert(leaf);
@@ -527,8 +527,14 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (kSplitOverlays.count(leaf) && S.splitOverlaySymbols.count(n)) { if (e.weak) setWeak(data, e, false); continue; }
         if (std::string back = returnedTo(e); !back.empty()) { setOrdinal(data, e, overlayLeaf(back).empty() ? ordinalOf.at(back) : overlayOrdinal(back)); continue; }
         if (e.weak) {
+            bool overlay = inOverlay(leaf, n);
+            std::string moved = movedProvider(e);
+            if (S.preferHostProviders) {
+                if (overlay && !reexportOverlays.count(leaf)) { setOrdinal(data, e, overlayOrdinal("/usr/lib/swift/libswift" + leaf + ".dylib")); report.redirected++; continue; }
+                if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; continue; }
+            }
             if (e.library != S.compatPath && isSystem(e.library) && inExports(n) && !sys.has(e.library, n)) { setOrdinal(data, e, compat); report.redirected++; }
-            else { std::string moved = movedProvider(e); if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; } }
+            else if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; }
             continue;
         }
         if (e.library == S.compatPath && !inExports(n) && !reexported(n)) {     // from an older compat library
