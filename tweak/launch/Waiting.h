@@ -60,10 +60,11 @@ static NSString *encoreFailure(NSString *app, NSString *state) {
 
 static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint32_t host) {
     if (![app containsString:@"/containers/Bundle/Application/"]) return NO;
-    NSDictionary *said = [NSDictionary dictionaryWithContentsOfFile:state]; NSArray *left = said[@"left"], *waits = said[@"waits"];
-    if (![left isKindOfClass:NSArray.class]) return NO;
+    NSDictionary *said = [NSDictionary dictionaryWithContentsOfFile:state];
+    NSArray *left = said[@"left"], *waits = said[@"waits"];
     NSString *(^plain)(NSString *) = ^(NSString *path) { return [path hasPrefix:@"/private/"] ? [path substringFromIndex:8] : path; };
-    for (NSString *path in left) if ([path isKindOfClass:NSString.class] && [plain(path) isEqual:plain(app)]) return NO;
+    if ([left isKindOfClass:NSArray.class]) for (NSString *path in left)
+        if ([path isKindOfClass:NSString.class] && [plain(path) isEqual:plain(app)]) return NO;
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
     NSString *minimum = info[@"MinimumOSVersion"], *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"];
     for (id value in @[minimum ?: @0, program ?: @0, identifier ?: @0]) if (![value isKindOfClass:NSString.class]) return NO;
@@ -72,6 +73,7 @@ static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint3
     uint32_t built; BOOL patched = NO; BOOL encrypted = encoreProgram([app stringByAppendingPathComponent:program], &built, &patched);
     // The first iOS 15.6 milestone holds the allowlisted unencrypted fixture until encore-patch has rewritten and signed it.
     if ((host >> 16) == 15 && [identifier isEqual:@"dev.px86.encorecompatpatched"]) return !patched;
+    if (![left isKindOfClass:NSArray.class]) return NO;
     // Installed from decrypt.day: not encrypted, but marked until it is signed again (waitingMark in patcher/main.mm).
     // The mark names the copy that is being replaced, if there is one.
     NSString *replaced = [NSString stringWithContentsOfFile:[marks stringByAppendingPathComponent:identifier] encoding:NSUTF8StringEncoding error:nil];
