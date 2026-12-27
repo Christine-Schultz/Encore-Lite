@@ -18,7 +18,7 @@
 #import <Foundation/Foundation.h>
 #import "../Localization.h"
 #import "../AppleApps.h"
-#import "../System.h"
+#import "../Capabilities.h"
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
@@ -343,6 +343,7 @@ static std::unordered_set<std::string> readLines(NSString *path, bool firstWord)
 static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
     RewriteSettings s; s.compatPath = kCompatName.UTF8String;
     s.runtimeHooks = kSystem->runtimeHooks;
+    s.preferHostProviders = kSystem->major == 15;
     s.catalog = readLines([data stringByAppendingPathComponent:@"catalog.tsv"], false);
     s.forced = readLines([data stringByAppendingPathComponent:@"forced.txt"], true);
     s.splitOverlaySymbols = readLines([data stringByAppendingPathComponent:@"split-overlays.txt"], true);
@@ -363,6 +364,7 @@ static NSString *adapterOf(const RewriteSettings &s) {
     }
     for (auto &l : s.reexportedLibraries) add(l);
     if (!s.runtimeHooks.empty()) add(s.runtimeHooks);
+    if (s.preferHostProviders) add("prefer-host");
     unsigned char h[32]; CC_SHA256_Final(h, &c);
     NSMutableString *hex = [NSMutableString string]; for (unsigned char b : h) [hex appendFormat:@"%02x", b]; return hex;
 }
@@ -639,6 +641,7 @@ static std::vector<App> installedApps() {
             NSString *path = [folder stringByAppendingPathComponent:n]; NSDictionary *i = infoOf(path);
             App a = {path, text(i[@"CFBundleIdentifier"]), text(i[@"CFBundleDisplayName"] ?: i[@"CFBundleName"]), text(i[@"CFBundleVersion"]), text(i[@"MinimumOSVersion"]), text(i[@"CFBundleExecutable"]), 0, false, false, false, false, false, false};
             if (!a.identifier.length || !a.executable.length) continue;
+            if (!ELBundleAllowed(a.identifier)) continue;
             if (!a.name.length) a.name = n.stringByDeletingPathExtension;
             const uint32_t minimum = ELVersionNumber(a.minimum);
             a.major = minimum >> 16;
@@ -650,7 +653,13 @@ static std::vector<App> installedApps() {
             // Info.plist may ask for more than the program does: the App Store thins apps for the iOS that the phone reports and puts
             // that there. Such an app runs here as it is. One that was patched although it does is still looked after.
             uint32_t built = 0;
-            if (a.major < 26 && !a.needsNewer) {
+            if ((host >> 16) == 15) {
+                // The first iOS 15.6 milestone patches only the allowlisted unencrypted fixture, even though its Info.plist
+                // already says 15.6. Keep it in the normal update path so rollback and repatching work.
+                a.needsNewer = true;
+                a.decrypted = true;
+                a.outside = true;
+            } else if (a.major < 26 && !a.needsNewer) {
                 // It was patched before (not only signed again), or it asks for an iOS that its libraries do not run on.
                 const bool before = record && (![record[@"decrypted"] boolValue] || [record[@"needed"] boolValue]);
                 const uint32_t need = !before && (a.waits || !a.decrypted) && conditionOf(a) == Store ? librariesNeed(a.path, host) : 0;
@@ -945,9 +954,22 @@ static NSArray<NSString *> *storeLibraries(const App &a, NSSet<NSString *> *chan
     return out;
 }
 
+// iOS 15.6 has no decryption or nested-binary encryption support yet: refuse before changing any files.
+static void rejectEncrypted(const App &a) {
+    if (ELCapabilityEnabled(ELCapEncrypted)) return;
+    for (NSString *rel in filesBelow(a.path)) @autoreleasepool {
+        NSString *path = [a.path stringByAppendingPathComponent:rel];
+        if (!looksLikeMacho(path) && !isUniversal(path)) continue;
+        Bytes d = readFile(path);
+        if (encore_is_encrypted(isUniversal(path) ? arm64Part(d) : d))
+            fail(@"%@: %@ is encrypted; iOS 15.6 support only patches unencrypted apps", a.name, rel);
+    }
+}
+
 // `settle`: accept libraries that could not be decrypted. The app may not need them at launch.
 static bool outdated(const App &a, NSDictionary *record);
 static void patchApp(const App &a, bool settle = false) {
+    rejectEncrypted(a);
     if (a.waits && encore_is_encrypted(readFile([a.path stringByAppendingPathComponent:a.executable]))) {    // the App Store's after all
         unlink(waitingMark(a.identifier).fileSystemRepresentation);
         App plain = a; plain.decrypted = plain.waits = false;
@@ -1438,6 +1460,7 @@ static void separately(const App &a, bool update, bool settle) { separately(a, u
 static int one(NSString *identifier, NSString *what, NSString *reason) {
     try {
         App a = findApp(identifier);
+        if (![what isEqual:@"export"]) rejectEncrypted(a);
         if ([what isEqual:@"export"]) { if (![exportApp(a) writeToFile:reason atomically:YES encoding:NSUTF8StringEncoding error:nil]) fail(@"cannot write %@", reason); }
         else if (NSDictionary *record = recordOf(identifier); [what isEqual:@"update"] && kSystem->fromOriginals && record && !record[@"discarded"]) {
             // Without those files, which can be deleted to save space, the patched ones have to do, as on iOS 16.

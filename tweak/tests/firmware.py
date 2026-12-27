@@ -16,7 +16,8 @@ def check(architecture):
     deb = build.package(architecture, {})
     depends = next(line for line in repo.control(deb).splitlines() if line.startswith('Depends: '))
     deps = depends.removeprefix('Depends: ').split(', ')
-    assert [dep for dep in deps if dep.startswith('firmware')] == ['firmware (>= 16.0)'], (architecture, deps)
+    firmware = '15.6' if architecture == 'iphoneos-arm64e' else '16.0'
+    assert [dep for dep in deps if dep.startswith('firmware')] == [f'firmware (>= {firmware})'], (architecture, deps)
 
     data = subprocess.check_output(['ar', '-p', deb, 'control.tar.xz'])
     with tarfile.open(fileobj=io.BytesIO(data)) as archive:
@@ -25,14 +26,16 @@ def check(architecture):
     # Shell functions take precedence over commands in the jailbreak's PATH.
     script = 'uname() { printf "%s\\n" "$RELEASE"; return "$STATUS"; }\n' + script
     supported = ['22.0.0', '22.3.0', '22.6.0'] + (['23.0.0', '23.1.0', '23.2.0', '23.3.0'] if build.JAILBREAKS[architecture][2] else [])
-    for release in ['', '21.6.0', '22.0.0', '22.3.0', '22.6.0', '23.0.0', '23.1.0', '23.2.0', '23.3.0', '23.4.0', '23.6.0', '23.30.0', '24.1.0', '25.0.0', '26.0.0', '23.x']:
+    if architecture == 'iphoneos-arm64e':
+        supported = ['21.6.0'] + supported
+    for release in ['', '21.5.0', '21.6.0', '22.0.0', '22.3.0', '22.6.0', '23.0.0', '23.1.0', '23.2.0', '23.3.0', '23.4.0', '23.6.0', '23.30.0', '24.1.0', '25.0.0', '26.0.0', '23.x']:
         for status in (0, 1):
             result = subprocess.run(['/bin/sh', '-c', script, 'preinst', 'install'],
                                     env={'RELEASE': release, 'STATUS': str(status)}, capture_output=True, text=True)
             accepted = status == 0 and release in supported
             assert result.returncode == (0 if accepted else 1), (architecture, release, status, result.stderr)
             if not accepted:
-                assert 'iOS 16' in result.stderr, result.stderr
+                assert ('iOS 15.6' if architecture == 'iphoneos-arm64e' else 'iOS 16') in result.stderr, result.stderr
                 assert (release if release and not status else 'Could not determine') in result.stderr, result.stderr
     print(deb.name, 'firmware dependency and Darwin release checks passed')
 
