@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/ios15-test'
 LIBRARY = ROOT / 'build/ios15/19G71/compat/EncoreApps16.dylib'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
-TEST_REVISION = 7
+TEST_REVISION = 8
 
 
 def base_version():
@@ -69,8 +69,8 @@ def main():
         'Section: Tweaks\nMaintainer: DokuroMitsukai\nAuthor: DokuroMitsukai\n'
         'Depends: firmware (>= 15.6), firmware (<< 16.0), ldid, launchctl\n'
         'Conflicts: dev.px86.encore-lite-fixture\n'
-        'Description: Minimal RootHide test package for iOS 15.6 fixture validation.\n'
-        ' Only compatible with dev.px86.encorecompatpatched; not a release build.\n'
+        'Description: Minimal RootHide test package for iOS 15.6 fixture and exact trial validation.\n'
+        ' Only compatible with the fixture and compiled trial builds; not a release build.\n'
         'Installed-Size: %d\n' % (version, size))
     meta = {
         'control': (control.encode(), 0o644),

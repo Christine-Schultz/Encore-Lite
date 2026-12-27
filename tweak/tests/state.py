@@ -247,22 +247,24 @@ def isolated(phone):
 
 
 def trialPolicy(phone):
-    """iOS 15.6 default-denies non-fixture apps; the former Amazon trial and unrelated apps stay untouched."""
+    """iOS 15.6 allows the fixture and the exact AIDA64 trial build; other builds and apps stay untouched."""
     phone.more = {'ENCORE_TEST_IOS': '15.6'}
     patched = '@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'
     fixture = phone.app('F', identifier=FIXTURE, minimum='15.6', encrypted=False, load=patched)
-    amazon = phone.app('A', identifier='com.amazon.Amazon', minimum='16.0', encrypted=False, load=patched,
+    trial = phone.app('A', identifier='com.finalwire.aida64', minimum='16.0', encrypted=False, load=patched,
+                      version='1117')
+    wrong = phone.app('W', identifier='com.finalwire.aida64', minimum='16.0', encrypted=False, load=patched,
+                      version='1118')
+    amazon = phone.app('M', identifier='com.amazon.Amazon', minimum='16.0', encrypted=False, load=patched,
                        version='910926.0')
-    wrong = phone.app('W', identifier='com.amazon.Amazon', minimum='16.0', encrypted=False, load=patched,
-                      version='910926.1')
     unrelated = phone.app('U', identifier='com.example.unrelated', minimum='16.0', encrypted=False, load=patched)
-    before = {p: snapshot(p) for p in (fixture, amazon, wrong, unrelated)}
-    whole(phone, 'iOS 15 default-deny policy')
-    assert phone.listed() == {FIXTURE}, phone.listed()
+    before = {p: snapshot(p) for p in (fixture, trial, wrong, amazon, unrelated)}
+    whole(phone, 'iOS 15 trial policy')
+    assert phone.listed() == {FIXTURE, 'com.finalwire.aida64'}, phone.listed()
     assert all(snapshot(p) == before[p] for p in before), 'policy changed an app'
     status = {a['id']: a for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}
-    assert set(status) == {FIXTURE}, status
-    quiet(phone, 'iOS 15 after default-deny policy')
+    assert set(status) == {FIXTURE, 'com.finalwire.aida64'}, status
+    quiet(phone, 'iOS 15 after trial policy')
 
 
 def exportBlocked(phone):

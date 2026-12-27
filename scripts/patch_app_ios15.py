@@ -187,10 +187,21 @@ def audit(app, compat_path, library, tbds, report):
     exe = app / exe_name
     old = provider_table(tbds)
     encore_exports = set(output('nm', '-gjU', library).splitlines())
+    library_data = Path(library).read_bytes()
+    offset = 32
+    for _ in range(struct.unpack_from('<I', library_data, 16)[0]):
+        command, size = struct.unpack_from('<II', library_data, offset)
+        if command == 0x8000001F:  # LC_REEXPORT_DYLIB
+            start = offset + struct.unpack_from('<I', library_data, offset + 8)[0]
+            path = library_data[start:library_data.index(b'\0', start)].decode()
+            encore_exports |= old.get(path, set())
+        offset += size
     data = exe.read_bytes()
     info = macho.parse_imports(data)
     if compat_path not in info['ord_libs']:
         raise ValueError('Patched app does not link the compat dylib')
+    loaded = {path for _, path in load_commands(exe)}
+    flat_lookup = set().union(*(old.get(path, set()) for path in loaded))
     mandatory_missing = []
     weak_unresolved = []
     encore_bound = 0
@@ -201,6 +212,8 @@ def audit(app, compat_path, library, tbds, report):
                 raise ValueError(f'Compat dylib does not export {name}')
             encore_bound += 1
         elif path is None:
+            if name in flat_lookup:
+                continue
             if not entry['weak']:
                 mandatory_missing.append(f'{name} (ordinal 0)')
             else:

@@ -9,13 +9,14 @@ static inline bool ELCapabilityEnabled(uint32_t capability) {
 }
 
 // Exact bundle identifier and CFBundleVersion pairs allowed as iOS 15.6 trials. Default deny; the fixture is separate below.
-// No trial app is enabled after the Amazon 27.21.2 trial was restored; add only preflighted lightweight apps.
 typedef struct {
     const char *identifier;
     const char *version;
 } ELTrial;
-static const ELTrial *const kTrials15 = 0;
-static const size_t kTrials15Count = 0;
+static const ELTrial kTrials15[] = {
+    {"com.finalwire.aida64", "1117"},
+};
+static const size_t kTrials15Count = sizeof kTrials15 / sizeof *kTrials15;
 
 static inline bool ELFixtureBundle(NSString *identifier) {
     return [identifier isEqual:@"dev.px86.encorecompatpatched"];

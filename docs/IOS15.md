@@ -89,19 +89,40 @@ behavior.
   builds and stale waiting records are neither listed nor held, and export is
   refused before any mutation. SpringBoard hooks require the exact verified
   encodings (`v@:@@@@@` and `v@:@@@?`).
-- `tweak/Capabilities.h` holds the compiled default-deny iOS 15 trial list;
-  no trial app is enabled now, and only the separately handled
-  `dev.px86.encorecompatpatched` fixture is allowed. The Amazon 27.21.2
-  (`com.amazon.Amazon`, build `910926.0`) trial was restored after it proved
-  unstable: patching its 130 binaries and 7 unsupported extensions exposed
-  missing Swift/Foundation ABI pieces (`Array._bridgeToObjectiveC` recursion,
-  `URL.DirectoryHint`, Locale/LocalizedStringResource) and still crashed later
-  in `ASKServiceLocatorImpl`/WebKit delegate forwarding. Those fixes remain in
-  the shared iOS 15 library and rewriter, but Amazon must not be allowlisted
-  again without a clean lifecycle and crash-free trial. Future trials should
-  be lightweight, extension-free apps with exact bundle/build entries.
+- `tweak/Capabilities.h` holds the compiled default-deny iOS 15 trial list,
+  currently the exact AIDA64 build (`com.finalwire.aida64`, CFBundleVersion
+  `1117`, short version 2.01, min iOS 16.0) alongside the separately handled
+  `dev.px86.encorecompatpatched` fixture. AIDA64 preflight found a 5.9 MB
+  bundle with no extensions, 3 unencrypted arm64 binaries, and bundled
+  `GoogleMobileAds` (older classic-fixup format, left as is) and
+  `UserMessagingPlatform` frameworks. Its main binary needed iOS 16 SwiftUI
+  shims (`NavigationStack`/`NavigationPath`, `NavigationSplitView`,
+  `LabeledContent`, `ToolbarPlacement`, toolbar/navigation modifiers,
+  `EnvironmentValues.tint`, `UIViewRepresentable` `sizeThatFits`,
+  `ToolbarContent.sharedBackgroundVisibility`, and
+  `ToolbarContentBuilder.buildEither`), plus `Locale.measurementSystem` and
+  StoreKit `RequestReviewAction`. The `_ConditionalContent: ToolbarContent`
+  conformance is compiled from a layout-compatible stand-in
+  (`Ios16Conditional.swift`) whose conformance descriptor is renamed to
+  SwiftUI's symbol and points at SwiftUI's real `_ConditionalContent` type
+  descriptor. The offline host rewrite now reports 293 redirected imports,
+  3 weak imports and 0 stand-ins for AIDA64 (`CGFloat` metadata is supplied by
+  the iOS 15.6 CoreGraphics overlay re-export; the remaining weak symbols are
+  protocol requirement descriptors and `_objc_retain_x11`).
+- The Amazon 27.21.2 (`com.amazon.Amazon`, build `910926.0`) trial was
+  restored after it proved unstable: patching its 130 binaries and 7
+  unsupported extensions exposed missing Swift/Foundation ABI pieces
+  (`Array._bridgeToObjectiveC` recursion, `URL.DirectoryHint`,
+  Locale/LocalizedStringResource) and still crashed later in
+  `ASKServiceLocatorImpl`/WebKit delegate forwarding. A second static look at
+  that same decrypted IPA confirmed the 130 binaries, 7 extensions, weak
+  imports from newer frameworks, and no SwiftUI `NavigationStack` usage.
+  Those fixes remain in the shared iOS 15 library and rewriter, but Amazon
+  must not be allowlisted again without a clean lifecycle and crash-free
+  trial. Future trials should be lightweight, extension-free apps with exact
+  bundle/build entries.
 - `scripts/build_ios15_test_package.py` builds a deterministic minimal RootHide
-  test package (`dev.px86.encore-lite` version `0.5.5-ios15test7`) from the
+  test package (`dev.px86.encore-lite` version `0.5.5-ios15test8`) from the
   current patcher, launch hook and iOS 15 library, without needing the missing
   iOS 16/17 build inputs. It is only a device test aid, not the release package.
   Device binaries with `minimum` set (the RootHide package and this builder) are
@@ -311,9 +332,11 @@ Encore.
 The iOS 15.6 library, shared host selection/capability gates, fixture-scoped
 patcher, RootHide package layout, SpringBoard launch gating and isolation
 guards are integrated and accepted on the fixture with the package built from
-the rebased tree. Next: trial one genuine unencrypted iOS 16 app through a
-compiled default-deny policy (prefer a lightweight app without extensions;
-Amazon 27.21.2 is much heavier and remains disabled), and later enable and
-verify the remaining shared package features for 15.6 (control app, export,
-widgets, App Store installer hooks and decryption). Run the full unified
-package build where the iOS 17 reference inputs are available.
+the rebased tree. The AIDA64 trial policy and iOS 16 SwiftUI/Foundation/StoreKit
+backports are ready; install `0.5.5-ios15test8`, verify the daemon patches
+AIDA64 with zero stand-ins, and test launch/navigation/lifecycle/restore. If
+AIDA64 is unstable, restore it and remove the exact trial entry before ending.
+Amazon 27.21.2 remains disabled. Later enable and verify the remaining shared
+package features for 15.6 (control app, export, widgets, App Store installer
+hooks and decryption), and run the full unified package build where the iOS 17
+reference inputs are available.
