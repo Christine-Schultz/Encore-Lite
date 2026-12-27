@@ -18,12 +18,25 @@ static id get(id object, const char *name) {
     return [object respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(object, s) : nil;
 }
 
-// Only when the method has the arguments it has on iOS 16.7 and 17.3: another version may differ.
-static IMP hook(const char *cls, const char *name, const char *types, id block) {
+static void launchLog(NSString *message) {
+    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 15) return;
+    NSData *data = [[message stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
+    int fd = open("/private/var/tmp/encore-launch.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
+    if (fd >= 0) { (void)write(fd, data.bytes, data.length); close(fd); }
+}
+
+// Only when the method has the arguments it has on iOS 16.7 and 17.3; on iOS 15 accept the same argument count and return type.
+static IMP hook(const char *cls, const char *name, const char *types, NSUInteger args, id block) {
     Method m = class_getInstanceMethod(objc_getClass(cls), sel_registerName(name));
     char plain[64] = {0}; size_t n = 0;                     // the encoding without the offsets
     for (const char *t = m ? method_getTypeEncoding(m) : ""; *t && n < sizeof plain - 1; t++) if (*t < '0' || *t > '9') plain[n++] = *t;
-    if (strcmp(plain, types)) { os_log_error(OS_LOG_DEFAULT, "EncoreLaunch: no %{public}s %{public}s (%{public}s)", cls, name, plain); return NULL; }
+    BOOL ok = !strcmp(plain, types);
+    if (!ok && NSProcessInfo.processInfo.operatingSystemVersion.majorVersion == 15) {
+        NSMethodSignature *signature = [NSMethodSignature signatureWithObjCTypes:plain];
+        ok = signature && signature.numberOfArguments == args && signature.methodReturnType && signature.methodReturnType[0] == 'v';
+    }
+    launchLog([NSString stringWithFormat:@"hook %s %s encoding=%s ok=%d", cls, name, plain, ok]);
+    if (!ok) { os_log_error(OS_LOG_DEFAULT, "EncoreLaunch: no %{public}s %{public}s (%{public}s)", cls, name, plain); return NULL; }
     return method_setImplementation(m, imp_implementationWithBlock(block));
 }
 
@@ -66,6 +79,7 @@ static BOOL held(id application) {
     if (!waits && !failure) return NO;
     NSString *name = get(application, "displayName");
     if (![name isKindOfClass:NSString.class] || !name.length) name = url.lastPathComponent.stringByDeletingPathExtension;
+    launchLog([NSString stringWithFormat:@"held=%d waits=%d app=%@", waits ? 1 : 0, waits ? 1 : 0, url.path]);
     if (waits) explain([NSString stringWithFormat:ELText(@"“%@” Is Not Ready Yet", @"“%@”尚未准备就绪"), name],
                        [NSString stringWithFormat:ELText(@"Encore Lite is still adapting it for %@. This usually takes about a minute. Try again shortly.",
                                                          @"Encore Lite 正在为此 App 适配 %@。通常需要约一分钟，请稍后再试。"), ELSystemName()], url.path);
@@ -103,6 +117,7 @@ static void watchWithoutHooks(int pid, int looks) {
 __attribute__((constructor)) static void start(void) {
     @autoreleasepool {
         if (!ELCapabilityEnabled(ELCapLaunchGating)) return;
+        launchLog(@"loaded");
         static int notices;
         notify_register_dispatch("dev.px86.encore-lite.no-hooks", &notices, dispatch_get_main_queue(), ^(int token) {
             uint64_t pid = 0;
@@ -111,8 +126,8 @@ __attribute__((constructor)) static void start(void) {
         {   // Icons: the home screen, the dock, the App Library.
             const char *name = "activateApplication:fromIcon:location:activationSettings:actions:"; SEL s = sel_registerName(name);
             __block IMP old = NULL;
-            old = hook("SBUIController", name, "v@:@@@@@", ^(id self, id application, id icon, id location, id settings, id actions) {
-                if (!held(application)) ((void (*)(id, SEL, id, id, id, id, id))old)(self, s, application, icon, location, settings, actions);
+            old = hook("SBUIController", name, "v@:@@@@@", 7, ^(id self, id application, id icon, uintptr_t location, id settings, id actions) {
+                if (!held(application)) ((void (*)(id, SEL, id, id, uintptr_t, id, id))old)(self, s, application, icon, location, settings, actions);
             });
         }
         {   // Everything that asks SpringBoard: the App Store's Open button, Spotlight, links.
@@ -121,7 +136,7 @@ __attribute__((constructor)) static void start(void) {
             if (!suspendedKey) return;          // the decryption's launches could not be told apart
             const char *name = "systemService:handleOpenApplicationRequest:withCompletion:"; SEL s = sel_registerName(name);
             __block IMP old = NULL;
-            old = hook("SBMainWorkspace", name, "v@:@@@?", ^(id self, id service, id request, void (^completion)(NSError *)) {
+            old = hook("SBMainWorkspace", name, "v@:@@@?", 5, ^(id self, id service, id request, void (^completion)(NSError *)) {
                 NSDictionary *options = get(get(request, "options"), "dictionary");
                 id suspended = [options isKindOfClass:NSDictionary.class] ? options[suspendedKey] : nil;
                 if (![suspended respondsToSelector:@selector(boolValue)] || ![suspended boolValue]) {

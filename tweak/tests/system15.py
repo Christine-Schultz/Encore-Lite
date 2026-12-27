@@ -60,7 +60,7 @@ def main():
         assert run(['for', '15', '6']) == (15, 6, 6)
         # iOS 15.6 enables only fixture patching so far; every other shared feature stays disabled.
         flags = subprocess.check_output([binary, 'for', '15', '6'], text=True).split()
-        assert flags[3:11] == ['1', '1', '0', '0', '0', '0', '0', '0'], flags
+        assert flags[3:11] == ['1', '1', '1', '0', '0', '0', '0', '0'], flags
         for env, want in [({}, (16, 0, -1)), ({'ENCORE_SYSTEM': '16'}, (16, 0, -1)),
                           ({'ENCORE_SYSTEM': '15.6'}, (15, 6, 6)), ({'ENCORE_SYSTEM': '15.5'}, unsupported),
                           ({'ENCORE_SYSTEM': '17'}, (17, 0, 3)), ({'ENCORE_SYSTEM': '17.3'}, (17, 0, 3)),

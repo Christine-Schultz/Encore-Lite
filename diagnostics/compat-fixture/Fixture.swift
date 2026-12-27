@@ -170,7 +170,8 @@ enum FixtureRunner {
         let build = (bundleInfo["CFBundleVersion"] as? String) ?? "0"
 
         let frameworks = Bundle.main.privateFrameworksPath ?? (Bundle.main.bundlePath + "/Frameworks")
-        let libraryPath = frameworks + "/EncoreApps16.dylib"
+        let candidates = [frameworks + "/EncoreApps16.dylib", frameworks + "/encore-lite/EncoreApps16.dylib", frameworks + "/e/EncoreApps16.dylib"]
+        let libraryPath = candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[0]
         var encoreLoaded = false
         var encoreError = ""
         var handle: UnsafeMutableRawPointer?

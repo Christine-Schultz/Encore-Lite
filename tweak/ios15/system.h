@@ -7,5 +7,5 @@ static const ELSystem kSystem15 = {
     .major = 15, .oldestMinor = 6, .newestMinor = 6, .byMinor = true,
     .provided = kProvided15, .providedCount = sizeof kProvided15 / sizeof *kProvided15,
     .runtimeHooks = "", .fromOriginals = true, .uikit = false, .packs = false, .arriveLate = false,
-    .capabilities = ELCapPatch | ELCapAutomatic,
+    .capabilities = ELCapPatch | ELCapAutomatic | ELCapLaunchGating,
 };

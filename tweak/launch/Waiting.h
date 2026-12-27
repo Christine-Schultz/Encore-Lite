@@ -12,9 +12,10 @@
 #define ENCORE_LAUNCH_MARKS @"/private/var/tmp/encore-decrypted"
 
 // Is the program as the App Store delivered it? encore-patch replaces it last, so this also tells when it has finished.
-// `built`: the iOS it was built for, as 0x00MMmmpp, or 0.
-static BOOL encoreProgram(NSString *program, uint32_t *built) {
+// `built`: the iOS it was built for, as 0x00MMmmpp, or 0. `patched`: it loads Encore's rewritten library.
+static BOOL encoreProgram(NSString *program, uint32_t *built, BOOL *patched) {
     *built = 0;
+    if (patched) *patched = NO;
     int fd = open(program.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
     if (fd < 0) return NO;
     uint32_t header[8] = {0}; NSMutableData *commands = nil;
@@ -30,11 +31,17 @@ static BOOL encoreProgram(NSString *program, uint32_t *built) {
         if (c[0] == 0x2c) encrypted = c[4] != 0;            // LC_ENCRYPTION_INFO_64, cryptid
         if (c[0] == 0x32) *built = c[3];                    // LC_BUILD_VERSION
         if (c[0] == 0x25) *built = c[2];                    // LC_VERSION_MIN_IPHONEOS
+        if (patched && (c[0] == 0xc || c[0] == 0x80000018) && c[2] < c[1] && at + c[1] <= size) {
+            const char *name = (const char *)bytes + at + c[2];
+            *patched |= !strncmp(name, "/usr/lib/Encore", 15) ||
+                        strstr(name, "/encore-lite/EncoreApps16.dylib") != NULL ||
+                        strstr(name, "/e/EncoreApps16.dylib") != NULL;
+        }
         at += c[1];
     }
     return encrypted;
 }
-static BOOL encoreEncrypted(NSString *program) { uint32_t built; return encoreProgram(program, &built); }
+static BOOL encoreEncrypted(NSString *program) { uint32_t built; return encoreProgram(program, &built, NULL); }
 
 // Why encore-patch could not adapt the app, if it is still as the App Store delivered it.
 static NSString *encoreFailure(NSString *app, NSString *state) {
@@ -43,8 +50,10 @@ static NSString *encoreFailure(NSString *app, NSString *state) {
     NSString *(^plain)(NSString *) = ^(NSString *path) { return [path hasPrefix:@"/private/"] ? [path substringFromIndex:8] : path; };
     for (NSString *path in failed) {
         if (![plain(path) isEqual:plain(app)] || ![failed[path] isKindOfClass:NSString.class]) continue;
-        NSString *program = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]][@"CFBundleExecutable"];
-        return [program isKindOfClass:NSString.class] && encoreEncrypted([app stringByAppendingPathComponent:program]) ? failed[path] : nil;
+        NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
+        NSString *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"];
+        const BOOL fixture = [identifier isEqual:@"dev.px86.encorecompatpatched"];
+        return [program isKindOfClass:NSString.class] && (encoreEncrypted([app stringByAppendingPathComponent:program]) || fixture) ? failed[path] : nil;
     }
     return nil;
 }
@@ -60,7 +69,9 @@ static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint3
     for (id value in @[minimum ?: @0, program ?: @0, identifier ?: @0]) if (![value isKindOfClass:NSString.class]) return NO;
     const uint32_t required = ELVersionNumber(minimum);
     if (ELAppleIdentifier(identifier)) return NO;       // as in automaticPass
-    uint32_t built; BOOL encrypted = encoreProgram([app stringByAppendingPathComponent:program], &built);
+    uint32_t built; BOOL patched = NO; BOOL encrypted = encoreProgram([app stringByAppendingPathComponent:program], &built, &patched);
+    // The first iOS 15.6 milestone holds the allowlisted unencrypted fixture until encore-patch has rewritten and signed it.
+    if ((host >> 16) == 15 && [identifier isEqual:@"dev.px86.encorecompatpatched"]) return !patched;
     // Installed from decrypt.day: not encrypted, but marked until it is signed again (waitingMark in patcher/main.mm).
     // The mark names the copy that is being replaced, if there is one.
     NSString *replaced = [NSString stringWithContentsOfFile:[marks stringByAppendingPathComponent:identifier] encoding:NSUTF8StringEncoding error:nil];
