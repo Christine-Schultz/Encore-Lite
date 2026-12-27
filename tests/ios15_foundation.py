@@ -98,6 +98,9 @@ class UrlTrialTests(unittest.TestCase):
         build = (root / 'scripts/build_missing.py').read_text()
         self.assertIn('Ios16Conditional.swift', build)
         self.assertIn('_$s7SwiftUI19_ConditionalContentVyxq_GAA07ToolbarD0A2aERzAaER_rlMc', build)
+        forced = (root / 'shims/mobile/forced.txt').read_text().split()
+        self.assertIn('_$s7SwiftUI15NavigationStackVMn', forced)
+        self.assertIn('_$s7SwiftUI15NavigationStackVMa', forced)
 
 
 if __name__ == '__main__':

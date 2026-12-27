@@ -105,10 +105,14 @@ behavior.
   conformance is compiled from a layout-compatible stand-in
   (`Ios16Conditional.swift`) whose conformance descriptor is renamed to
   SwiftUI's symbol and points at SwiftUI's real `_ConditionalContent` type
-  descriptor. The offline host rewrite now reports 293 redirected imports,
-  3 weak imports and 0 stand-ins for AIDA64 (`CGFloat` metadata is supplied by
-  the iOS 15.6 CoreGraphics overlay re-export; the remaining weak symbols are
-  protocol requirement descriptors and `_objc_retain_x11`).
+  descriptor. iOS 15.6's SwiftUI also exports a private four-generic-parameter
+  `NavigationStack` type descriptor and metadata accessor with the same
+  symbols as the SDK's two-parameter type; `shims/mobile/forced.txt` routes
+  both symbols to the compat library so rewritten apps use the iOS 16 ABI.
+  The offline host rewrite now reports 294 redirected imports, 3 weak imports
+  and 0 stand-ins for AIDA64 (`CGFloat` metadata is supplied by the iOS 15.6
+  CoreGraphics overlay re-export; the remaining weak symbols are protocol
+  requirement descriptors and `_objc_retain_x11`).
 - The Amazon 27.21.2 (`com.amazon.Amazon`, build `910926.0`) trial was
   restored after it proved unstable: patching its 130 binaries and 7
   unsupported extensions exposed missing Swift/Foundation ABI pieces
@@ -122,7 +126,7 @@ behavior.
   trial. Future trials should be lightweight, extension-free apps with exact
   bundle/build entries.
 - `scripts/build_ios15_test_package.py` builds a deterministic minimal RootHide
-  test package (`dev.px86.encore-lite` version `0.5.5-ios15test8`) from the
+  test package (`dev.px86.encore-lite` version `0.5.5-ios15test9`) from the
   current patcher, launch hook and iOS 15 library, without needing the missing
   iOS 16/17 build inputs. It is only a device test aid, not the release package.
   Device binaries with `minimum` set (the RootHide package and this builder) are
@@ -332,11 +336,16 @@ Encore.
 The iOS 15.6 library, shared host selection/capability gates, fixture-scoped
 patcher, RootHide package layout, SpringBoard launch gating and isolation
 guards are integrated and accepted on the fixture with the package built from
-the rebased tree. The AIDA64 trial policy and iOS 16 SwiftUI/Foundation/StoreKit
-backports are ready; install `0.5.5-ios15test8`, verify the daemon patches
-AIDA64 with zero stand-ins, and test launch/navigation/lifecycle/restore. If
-AIDA64 is unstable, restore it and remove the exact trial entry before ending.
-Amazon 27.21.2 remains disabled. Later enable and verify the remaining shared
-package features for 15.6 (control app, export, widgets, App Store installer
-hooks and decryption), and run the full unified package build where the iOS 17
-reference inputs are available.
+the rebased tree. `0.5.5-ios15test8` patched AIDA64 (`293 redirected, 3 weak,
+0 stand-ins`), but AIDA64 crashed at startup while resolving
+`DashboardView.Body`: system SwiftUI 15.6's private four-parameter
+`NavigationStack` descriptor won the symbol bind and rejected the app's
+two generic arguments. `0.5.5-ios15test9` forces the two `NavigationStack`
+symbols to the compat library; install it, restore/recreate AIDA64's patch
+record if the daemon keeps the old rewrite, verify the new redirect, and test
+launch/navigation/lifecycle/restore. If AIDA64 remains unstable, restore it
+and remove the exact trial entry before ending. Amazon 27.21.2 remains
+disabled. Later enable and verify the remaining shared package features for
+15.6 (control app, export, widgets, App Store installer hooks and decryption),
+and run the full unified package build where the iOS 17 reference inputs are
+available.
