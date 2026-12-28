@@ -2,6 +2,7 @@
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 #import <dlfcn.h>
 #include <execinfo.h>
 #include <stdio.h>
@@ -50,17 +51,32 @@ static BOOL looksBar(NSString *name) {
            [name containsString:@"Chrome"] || [name containsString:@"Hamburger"] || [name containsString:@"Menu"] ||
            [name containsString:@"NavBar"];
 }
+static long diagInt(id obj, const char *selName) {
+    if (!obj || object_isClass(obj)) return -999;
+    SEL sel = sel_registerName(selName);
+    if (![obj respondsToSelector:sel]) return -999;
+    @try { return ((long (*)(id, SEL))objc_msgSend)(obj, sel); } @catch (id e) { return -998; }
+}
+static NSString *diagProbe(id obj) {
+    if (!obj) return @"nil";
+    return [NSString stringWithFormat:@"%@ screen=%ld flags=%ld hidden=%ld", diagClass(obj),
+            diagInt(obj, "aw_screenType"), diagInt(obj, "topNavConfigFlags"), diagInt(obj, "isTabBarHidden")];
+}
 static void diagSnapshot(NSString *why) {
     NSMutableString *out = [NSMutableString stringWithFormat:@"  SNAPSHOT %@", why];
-    UIWindow *key = UIApplication.sharedApplication.keyWindow;
-    [out appendFormat:@" keyWindow=%@ frame=%@ root=%@ hidden=%d alpha=%g", diagClass(key), NSStringFromCGRect(key.frame),
+    NSArray<UIWindow *> *windows = UIApplication.sharedApplication.windows;
+    UIWindow *key = nil;
+    for (UIWindow *w in windows) if (w.isKeyWindow) { key = w; break; }
+    if (!key) key = UIApplication.sharedApplication.keyWindow;
+    [out appendFormat:@" keyWindow=%@ frame=%@ root=%@ hidden=%d alpha=%g", diagClass(key), key ? NSStringFromCGRect(key.frame) : @"-",
                      diagClass(key.rootViewController), key.hidden, key.alpha];
-    for (UIWindow *w in UIApplication.sharedApplication.windows) {
+    for (UIWindow *w in windows) {
         [out appendFormat:@"\n    window %@ frame=%@ hidden=%d alpha=%g level=%g root=%@", diagClass(w), NSStringFromCGRect(w.frame),
          w.hidden, w.alpha, w.windowLevel, diagClass(w.rootViewController)];
     }
     __block int found = 0;
-    void (^walk)(UIView *, int) = ^(UIView *v, int depth) {
+    __block void (^walk)(UIView *, int);
+    walk = ^(UIView *v, int depth) {
         if (!v || depth > 10 || found > 30) return;
         NSString *cn = [NSString stringWithUTF8String:object_getClassName(v)] ?: @"";
         if (looksBar(cn)) {
@@ -70,7 +86,7 @@ static void diagSnapshot(NSString *why) {
         }
         for (UIView *child in v.subviews) walk(child, depth + 1);
     };
-    walk(key, 0);
+    if (key) walk(key, 0);
     if (!found) [out appendFormat:@"\n    (no bar views found; rootView=%@)", diagClass(key.rootViewController.view)];
     diagLine(out);
 }
@@ -145,7 +161,7 @@ static BOOL myShould1(id self, SEL _cmd, id a) {
     BOOL r = NO;
     IMP o = diagOriginal(self, _cmd);
     if (o) r = ((Ret1IMP)o)(self, _cmd, a);
-    diagLine([NSString stringWithFormat:@"%@ %@(%@) = %d", diagClass(self), diagSel(_cmd), diagClass(a), r]);
+    diagLine([NSString stringWithFormat:@"%@ %@(%@) = %d %@", diagClass(self), diagSel(_cmd), diagProbe(a), r, diagProbe(self)]);
     if (r) { diagStack(diagSel(_cmd)); diagSnapshot(@"shouldHide=YES"); }
     return r;
 }
@@ -153,12 +169,12 @@ static BOOL myShould2(id self, SEL _cmd, id a, id b) {
     BOOL r = NO;
     IMP o = diagOriginal(self, _cmd);
     if (o) r = ((Ret2IMP)o)(self, _cmd, a, b);
-    diagLine([NSString stringWithFormat:@"%@ %@(%@, %@) = %d", diagClass(self), diagSel(_cmd), diagClass(a), diagClass(b), r]);
+    diagLine([NSString stringWithFormat:@"%@ %@(%@, %@) = %d %@", diagClass(self), diagSel(_cmd), diagProbe(a), diagProbe(b), r, diagProbe(self)]);
     if (r) { diagStack(diagSel(_cmd)); diagSnapshot(@"shouldHide=YES"); }
     return r;
 }
 static void myBool3(id self, SEL _cmd, BOOL hidden, id a, id b) {
-    diagLine([NSString stringWithFormat:@"%@ %@(%d, %@, %@)", diagClass(self), diagSel(_cmd), hidden, diagClass(a), diagClass(b)]);
+    diagLine([NSString stringWithFormat:@"%@ %@(%d, %@, %@) %@", diagClass(self), diagSel(_cmd), hidden, diagProbe(a), diagProbe(b), diagProbe(self)]);
     diagStack(diagSel(_cmd));
     diagSnapshot(@"before visibility");
     IMP o = diagOriginal(self, _cmd);
@@ -166,7 +182,7 @@ static void myBool3(id self, SEL _cmd, BOOL hidden, id a, id b) {
     diagSnapshot(@"after visibility");
 }
 static void myBool2(id self, SEL _cmd, BOOL hidden, id a) {
-    diagLine([NSString stringWithFormat:@"%@ %@(%d, %@)", diagClass(self), diagSel(_cmd), hidden, diagClass(a)]);
+    diagLine([NSString stringWithFormat:@"%@ %@(%d, %@) %@", diagClass(self), diagSel(_cmd), hidden, diagProbe(a), diagProbe(self)]);
     diagStack(diagSel(_cmd));
     IMP o = diagOriginal(self, _cmd);
     if (o) ((Bool2IMP)o)(self, _cmd, hidden, a);
@@ -218,9 +234,9 @@ static void diagAppear(id self, SEL _cmd, BOOL animated, AppearIMP orig) {
         UIViewController *vc = (UIViewController *)self;
         UIViewController *tab = nil;
         @try { tab = vc.tabBarController; } @catch (id e) {}
-        diagLine([NSString stringWithFormat:@"%@ %@ parent=%@ nav=%@ tab=%@ hidesBottom=%d",
+        diagLine([NSString stringWithFormat:@"%@ %@ parent=%@ nav=%@ tab=%@ hidesBottom=%d %@",
                   diagSel(_cmd), diagClass(self), diagClass(vc.parentViewController), diagClass(vc.navigationController),
-                  diagClass(tab), vc.hidesBottomBarWhenPushed]);
+                  diagClass(tab), vc.hidesBottomBarWhenPushed, diagProbe(self)]);
         diagStack(diagSel(_cmd));
         diagSnapshot(@"appear");
     }

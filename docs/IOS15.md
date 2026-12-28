@@ -431,12 +431,14 @@ encodings for all generated UIKit stand-ins, with regression coverage in
 (SHA-256 `6f2095e9e8ab78aa9e70137d874fceba2ec79b76b28ddaaf81363337ad8dadcd`,
 18389 exports); the test17 package SHA-256 is
 `2a96ebd27e5ab2e057aa9678af66af02b01d637a506f39dcf97249d8afd88132`.
-A temporary Amazon Menu bottom-tab-bar diagnostic build, `0.5.5-ios15test18`, hooks
-UIKit visibility callbacks and writes `Documents/encore-diag.log` in the
-patched app; its library SHA-256 is
-`6e14a4d3bbbde9dd974090a2e8c24b512f7c793350c0f69abaf7cbfffa481a07` and its
+A temporary Amazon Menu bottom-tab-bar diagnostic build, `0.5.5-ios15test18`, hooked
+UIKit visibility callbacks and wrote `Documents/encore-diag.log` in the
+patched app, but its recursive snapshot block crashed at startup
+(`Amazon-2026-12-28-121338.ips` / `121340.ips`). `0.5.5-ios15test19` fixes
+that recursion and adds screen/flags/hidden probes; its library SHA-256 is
+`ad122ced399d56b400cb3a7849d38081b1f4dcd34932e782637e99e772e312fe` and its
 package SHA-256 is
-`375fae711cf270d6902b04bb61911c170717bbac2ff9347047d7840d355fb8a9`. Remove
+`01f99788cfe4751c7dbc0002b53df2e66c47e78626e0ff6ad16e1c29ad79af33`. Remove
 the diagnostic hooks before shipping the final fix.
 Later enable and verify the remaining shared package features for 15.6
 (control app, export, widgets, App Store installer hooks and decryption), and
