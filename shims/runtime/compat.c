@@ -711,6 +711,29 @@ void encore_log_lookup_error(const char *name, size_t len, const char *reason) {
     close(fd);
 }
 
+void encore_log_lookup_detail(const char *text) {
+    int fd = enc_open_fail_log();
+    if (fd < 0) return;
+    dprintf(fd, "[%d] detail %s\n", getpid(), text ? text : "?");
+    close(fd);
+}
+
+static void enc_log_enter_lookup(const char *name, size_t len, const char *tname, size_t tlen) {
+    int fd = enc_open_fail_log();
+    if (fd < 0) return;
+    Dl_info di; const char *image = "?"; long offset = 0;
+    if (dladdr(name, &di) && di.dli_fname) {
+        const char *b = strrchr(di.dli_fname, '/');
+        image = b ? b + 1 : di.dli_fname;
+        offset = (long)(name - (const char *)di.dli_fbase);
+    }
+    dprintf(fd, "[%d] enter %s+0x%lx len=%zu translated=%d tlen=%zu thex=", getpid(), image, offset, len,
+            tname != name, tlen);
+    for (size_t i = 0; i < tlen && i < 256; i++) dprintf(fd, "%02x", (unsigned char)tname[i]);
+    dprintf(fd, "\n");
+    close(fd);
+}
+
 static int enc_hook_seen;
 
 static enc_type_lookup enc_hook_type_by_name(size_t request, const char *name, size_t len, const void *const *args,
@@ -719,6 +742,7 @@ static enc_type_lookup enc_hook_type_by_name(size_t request, const char *name, s
     const char *tname = encore_translate_mangled(name, len, &tlen);
     enc_type_lookup result;
     if (encore_resolve_type_name(request, tname, tlen, args, substitution, 0, &result)) return result;
+    enc_log_enter_lookup(name, len, tname, tlen);
     enc_type_lookup system = g_enc_orig_type_by_name(request, tname, tlen, args, substitution, witnesses);
     // word[3] is the tag: 1 is a TypeLookupError.
     if ((system.word[3] & 0xff) == 1 && encore_resolve_type_name(request, tname, tlen, args, substitution, 1, &result)) return result;
