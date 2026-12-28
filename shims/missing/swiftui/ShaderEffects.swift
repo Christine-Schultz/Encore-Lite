@@ -194,6 +194,20 @@ struct EncorePixels {
         CGContext(data: buffer.contents(), width: width, height: height, bitsPerComponent: 8, bytesPerRow: row, space: Self.space,
                   bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
     }
+    /// Whether the captured picture contains any visible (non-zero) pixel on an 8x8 sample grid.
+    var hasVisiblePixels: Bool {
+        guard width > 4, height > 4 else { return true }
+        let base = buffer.contents().assumingMemoryBound(to: UInt32.self)
+        let stride = row / 4
+        for gy in 1...8 {
+            let y = (height * gy) / 9
+            for gx in 1...8 {
+                let x = (width * gx) / 9
+                if base[y * stride + x] != 0 { return true }
+            }
+        }
+        return false
+    }
 }
 
 /// A picture of a view, or of as much of the space around it as the view draws in. It has a clear pixel on every side, so that
@@ -514,6 +528,7 @@ private struct EncoreStillEffect<Content: View>: View {
     @Environment(\.self) private var environment
     var body: some View {
         if let shot = EncoreSnapshot<Content>().take(content, environment, size, scale),
+           shot.pixels.hasVisiblePixels,
            let made = EncoreShaderPass(shader: shader, bounds: CGRect(origin: .zero, size: size), scale: scale, reach: reach, traits: .init(userInterfaceStyle: environment.colorScheme == .dark ? .dark : .light), shot: shot).still(kind) {
             Image(decorative: made, scale: scale).frame(width: size.width, height: size.height)
         } else { content }
@@ -536,6 +551,10 @@ private struct EncoreShaderSurface<Content: View>: UIViewRepresentable {
         view.paint = { [content, shader, kind, reach, environment] view, size, scale in
             guard let program = EncoreShaders.shared.program(shader, kind, ready: { [weak view] in view?.setNeedsLayout() }),
                   let shot = snapshot.take(content, environment, size, scale, seen.marker, view) else { return nil }
+            guard shot.pixels.hasVisiblePixels else {
+                if seen.isSeen { DispatchQueue.main.async { seen.isSeen = false } }
+                return nil
+            }
             let bounds = CGRect(origin: .zero, size: size)
             return (program, EncoreShaderPass(shader: shader, bounds: encoreRunsUnderBars(Content.self) ? shot.region : bounds, scale: scale, reach: reach, traits: view.traitCollection, shot: shot))
         }
