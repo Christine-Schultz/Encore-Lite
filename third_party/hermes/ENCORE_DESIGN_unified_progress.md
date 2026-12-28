@@ -66,3 +66,41 @@ Needs a SpringBoard-side hook; prototype this first — it gates the whole "invi
   build; same line applies — this doc is about building it, not shipping it to users.)
 - First milestone to de-risk: the SpringBoard icon-progress control. Everything else is
   proven working on-device.
+
+## Precise integration map (found in the code)
+
+**Decrypt hook — `tweak/patcher/main.mm`.** `encore-patch` already decrypts installed
+apps on-device via `kHelper = /usr/libexec/encore-lite/decrypt` (the ipadecrypt-helper,
+v4 only), spawned through `run()` (which tracks `sChildDecrypts`). For `major >= 26`
+apps it currently bails at lines ~1027 and ~1278:
+`fail(@"%@ needs iOS %@: %@ cannot open its encryption")`. **That is exactly where
+hermes goes:** when the main binary is v5-encrypted, run hermes (with the device
+session) to decrypt instead of failing. hermes currently decrypts an *IPA*; for in-place
+`.app` use, either (a) package the `.app` -> IPA, run hermes, splice decrypted binaries
+back, or (b) add an `.app`-directory mode to hermes (cleaner; a vendored change).
+
+**Launch-gating / "loading until patched" already exists.** `encore-patch` writes
+`waitingMark` = `/var/tmp/encore-decrypted/<id>`; `tweak/launch/EncoreLaunch.m` +
+`Waiting.h` block launch until the mark is removed (when patching finishes). So the app
+is already non-launchable until ready — the remaining work is only the *visual* icon
+loader across download->decrypt->patch (SpringBoard side).
+
+**Entitlements.** `tweak/patcher/entitlements.plist` has no-sandbox/no-container/
+AppBundles/AppDataContainers/skip-library-validation but NOT the itunesstored keychain
+group or JIT. hermes runs as a *child* process, so hermes's own signature carries JIT
+(dynamic-codesigning) + no-sandbox. The StoreServices token read needs the
+`keychain-access-groups:[apple, com.apple.itunesstored]` group — put it on a small
+`encore-decrypt` wrapper (or on encore-patch) that extracts token+dsid+storefront and
+sets `HERMES_*` for the hermes child.
+
+**Hermes robustness TODO (vendored):** replace `HERMES_POD` with auto-pod — follow the
+machine-authorize redirect to `pNN-buy...` (or derive the pod) instead of refusing the
+redirect, so unknown accounts work without knowing the pod in advance.
+
+**Config (phase 3).** `EncoreInstaller.m`: spoof -> 26.x/27.x globally (covers 26 and 27;
+drop the 18.7 cap now that we decrypt locally). `DecryptDayMode.h`: collapse
+{Off,Newest,All} to a plain global on/off; drop `ELNeedsDecryptDay` 26/27 special-casing.
+`Install.m:EncoreReadIPA` line ~141 / `EncoreInstallIPA` line ~218: stop rejecting
+encrypted minOS>=26 and route to the decrypt stage instead. **Do this LAST** — flipping
+it before the decrypt hook ships would leave 26/27 downloading encrypted with nothing to
+open them.
