@@ -51,10 +51,11 @@ with tempfile.TemporaryDirectory() as folder:
     patched = app('p', fixture, macho(load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'))
     unrelated = app('x', 'com.example.unrelated', macho())
     newer = app('n', 'com.example.encrypted-newer', macho(built=17, encrypted=1), minimum='17.0')
-    trial = app('a', 'com.finalwire.aida64', macho(built=16), minimum='16.0', version='1117')
-    trial_patched = app('ap', 'com.finalwire.aida64', macho(built=16, load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'),
-                        minimum='16.0', version='1117')
-    trial_other = app('ao', 'com.finalwire.aida64', macho(built=16), minimum='16.0', version='1118')
+    trial = app('a', 'com.amazon.Amazon', macho(built=16), minimum='16.0', version='910926.0')
+    trial_patched = app('ap', 'com.amazon.Amazon', macho(built=16, load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'),
+                        minimum='16.0', version='910926.0')
+    trial_other = app('ao', 'com.amazon.Amazon', macho(built=16), minimum='16.0', version='910927.0')
+    old_trial = app('d', 'com.finalwire.aida64', macho(built=16), minimum='16.0', version='1117')
     trial_failed = work / 'trial-failed.plist'
     trial_failed.write_bytes(plistlib.dumps({'left': [str(trial)], 'failed': {str(trial): 'why'}}))
     empty = work / 'empty.plist'
@@ -85,6 +86,7 @@ with tempfile.TemporaryDirectory() as folder:
         ('allowed trial wrong build', empty, trial_other, '0'),
         ('allowed trial failed', trial_failed, trial, '2'),
         ('wrong build failed record ignored', trial_failed, trial_other, '0'),
+        ('previous AIDA64 trial not allowed', empty, old_trial, '0'),
         ('missing state still holds fixture', work / 'none.plist', unpatched, '1'),
     ]
     for label, state, path, want in cases:

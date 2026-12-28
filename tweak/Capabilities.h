@@ -14,7 +14,7 @@ typedef struct {
     const char *version;
 } ELTrial;
 static const ELTrial kTrials15[] = {
-    {"com.finalwire.aida64", "1117"},
+    {"com.amazon.Amazon", "910926.0"},
 };
 static const size_t kTrials15Count = sizeof kTrials15 / sizeof *kTrials15;
 

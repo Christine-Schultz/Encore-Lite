@@ -90,11 +90,12 @@ behavior.
   refused before any mutation. SpringBoard hooks require the exact verified
   encodings (`v@:@@@@@` and `v@:@@@?`).
 - `tweak/Capabilities.h` holds the compiled default-deny iOS 15 trial list,
-  currently the exact AIDA64 build (`com.finalwire.aida64`, CFBundleVersion
-  `1117`, short version 2.01, min iOS 16.0) alongside the separately handled
-  `dev.px86.encorecompatpatched` fixture. AIDA64 preflight found a 5.9 MB
-  bundle with no extensions, 3 unencrypted arm64 binaries, and bundled
-  `GoogleMobileAds` (older classic-fixup format, left as is) and
+  currently the exact Amazon 27.21.2 build (`com.amazon.Amazon`,
+  CFBundleVersion `910926.0`, min iOS 16.0) alongside the separately handled
+  `dev.px86.encorecompatpatched` fixture. The previous AIDA64 trial entry
+  (`com.finalwire.aida64`, `1117`) was removed after test15. AIDA64 preflight
+  found a 5.9 MB bundle with no extensions, 3 unencrypted arm64 binaries, and
+  bundled `GoogleMobileAds` (older classic-fixup format, left as is) and
   `UserMessagingPlatform` frameworks. Its main binary needed iOS 16 SwiftUI
   shims (`NavigationStack`/`NavigationPath`, `NavigationSplitView`,
   `LabeledContent`, `ToolbarPlacement`, toolbar/navigation modifiers,
@@ -109,22 +110,32 @@ behavior.
   `NavigationStack` type descriptor and metadata accessor with the same
   symbols as the SDK's two-parameter type; `shims/mobile/forced.txt` routes
   both symbols to the compat library so rewritten apps use the iOS 16 ABI.
-  The offline host rewrite now reports 294 redirected imports, 3 weak imports
+  The offline host rewrite reported 294 redirected imports, 3 weak imports
   and 0 stand-ins for AIDA64 (`CGFloat` metadata is supplied by the iOS 15.6
   CoreGraphics overlay re-export; the remaining weak symbols are protocol
   requirement descriptors and `_objc_retain_x11`).
 - The Amazon 27.21.2 (`com.amazon.Amazon`, build `910926.0`) trial was
-  restored after it proved unstable: patching its 130 binaries and 7
+  restored after an earlier unstable attempt: patching its 130 binaries and 7
   unsupported extensions exposed missing Swift/Foundation ABI pieces
   (`Array._bridgeToObjectiveC` recursion, `URL.DirectoryHint`,
-  Locale/LocalizedStringResource) and still crashed later in
-  `ASKServiceLocatorImpl`/WebKit delegate forwarding. A second static look at
-  that same decrypted IPA confirmed the 130 binaries, 7 extensions, weak
-  imports from newer frameworks, and no SwiftUI `NavigationStack` usage.
-  Those fixes remain in the shared iOS 15 library and rewriter, but Amazon
-  must not be allowlisted again without a clean lifecycle and crash-free
-  trial. Future trials should be lightweight, extension-free apps with exact
-  bundle/build entries.
+  Locale/LocalizedStringResource). Those fixes remain in the shared iOS 15
+  library and rewriter. All three saved crash reports from that attempt share
+  the same `com.apple.widgetkit.calloutQueue` stack at Amazon `+0x2c8cf8`,
+  which dereferences the imported `WidgetFamily.accessoryCircular` case
+  value; the next instruction dereferences `accessoryRectangular`. Both were
+  originally strong imports that the rewriter weak-linked after the previous
+  device import probe showed them unresolved, and the generic missing-data
+  fallback excludes Swift symbols. `shims/older15/runtime/WidgetFamily.c` now
+  exports both symbols in the iOS 15.6 library and fills them from the native
+  `WidgetFamily.systemSmall` and `systemMedium` case words. The iOS 15.6
+  library passes `check_lite_ios15.py` with zero missing mandatory imports and
+  minos 15.6 (SHA-256
+  `2429f8ec64ce4476adcfad6dcbc87ffa0d2d1910dcd75ff544dc2de68651f5ad`,
+  18389 exports). The offline host rewrite reports 130 files, 0 sign failures,
+  183 Encore-bound imports in Amazon's main executable, and both WidgetKit
+  symbols strongly bound to Encore. Test16 allows only the exact Amazon build;
+  device validation is still pending, and the seven extensions (four WidgetKit
+  extensions plus iOS 16/17 extensions) remain untested.
 - `scripts/build_ios15_test_package.py` builds a deterministic minimal RootHide
   test package (`dev.px86.encore-lite` version `0.5.5-ios15test9`) from the
   current patcher, launch hook and iOS 15 library, without needing the missing
@@ -398,10 +409,14 @@ fixes above 25 m (`horizontalAccuracyMaximum = 25.0`; its other defaults are
 stays waiting on that test device's low-accuracy indoor fixes rather than on
 an iOS 15 shim failure. `0.5.5-ios15test15` removes the temporary
 diagnostics. The library still passes `check_lite_ios15.py` with zero missing
-imports and minos 15.6. Test15 needs device validation of GPS readings with a
-better fix, Done dismissal, navigation, lifecycle and restore. If AIDA64
-remains unstable, restore it and remove the exact trial entry before ending.
-Amazon 27.21.2 remains disabled. Later enable and verify the remaining shared
+imports and minos 15.6. AIDA64's display, resolution and My Device category
+tests work; GPS stays on its own accuracy gate. `0.5.5-ios15test16` adds the
+iOS 15 WidgetKit accessory-family fallbacks and switches the exact trial
+allowlist from AIDA64 to Amazon 27.21.2 (`com.amazon.Amazon`, build
+`910926.0`). The offline host rewrite confirms both WidgetKit symbols resolve
+strongly to Encore, but the Amazon trial has not yet been validated on the
+device. The test16 package is SHA-256
+`af468106d4ddd043af5ebb132707580a3b1081e3105238961805738dcac89fd6`. Later enable and verify the remaining shared
 package features for 15.6 (control app, export, widgets, App Store installer
 hooks and decryption), and run the full unified package build where the iOS 17
 reference inputs are available.
