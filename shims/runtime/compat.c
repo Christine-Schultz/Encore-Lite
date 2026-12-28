@@ -686,7 +686,28 @@ static void enc_log_failed_lookup(const char *name, size_t len, const char *tnam
     for (size_t i = 0; i < len && i < 512; i++) dprintf(fd, "%02x", (unsigned char)name[i]);
     dprintf(fd, " translated=%d tlen=%zu thex=", tname != name, tlen);
     for (size_t i = 0; i < tlen && i < 512; i++) dprintf(fd, "%02x", (unsigned char)tname[i]);
+    if ((system->word[3] & 0xff) == 1 && system->word[1] > 0x1000) {
+        typedef void *(*lookup_err_fn)(void *, int, void *);
+        char *reason = ((lookup_err_fn)(uintptr_t)system->word[1])((void *)(uintptr_t)system->word[0], 0, NULL);
+        if (reason) dprintf(fd, " syserr=%s", reason);
+    }
     dprintf(fd, "\n");
+    close(fd);
+}
+
+void encore_log_lookup_error(const char *name, size_t len, const char *reason) {
+    int fd = enc_open_fail_log();
+    if (fd < 0) return;
+    Dl_info di; const char *image = "?";
+    long offset = 0;
+    if (dladdr(name, &di) && di.dli_fname) {
+        const char *b = strrchr(di.dli_fname, '/');
+        image = b ? b + 1 : di.dli_fname;
+        offset = (long)(name - (const char *)di.dli_fbase);
+    }
+    dprintf(fd, "[%d] resolver %s+0x%lx len=%zu hex=", getpid(), image, offset, len);
+    for (size_t i = 0; i < len && i < 512; i++) dprintf(fd, "%02x", (unsigned char)name[i]);
+    dprintf(fd, " reason=%s\n", reason ? reason : "?");
     close(fd);
 }
 

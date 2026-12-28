@@ -37,6 +37,7 @@ using namespace swift;
 using namespace swift::Demangle;
 
 extern "C" const char *encore_opaque_argument(const void *descriptor, unsigned index, size_t *length);
+extern "C" void encore_log_lookup_error(const char *name, size_t len, const char *reason);
 struct TypeNameParts { const char *text; uintptr_t length; };
 extern "C" SWIFT_CC(swift) TypeNameParts swift_getTypeName(const Metadata *, bool qualified);
 extern "C" SWIFT_CC(swift) const Metadata *swift_getTypeByMangledNameInContext(const char *, size_t, const void *,
@@ -906,6 +907,7 @@ encore_resolve_type_name(size_t request, const char *name, size_t len, const voi
   }
   if (type.isError() || !type.getType() || !type.getType().isMetadata()) {
     char *reason = type.isError() ? type.getError()->copyErrorString() : nullptr;
+    encore_log_lookup_error(name, len, reason ? reason : "no type");
     Dl_info image = {};
     const char *file = dladdr(name, &image) && image.dli_fname ? strrchr(image.dli_fname, '/') : nullptr;
     os_log_error(OS_LOG_DEFAULT, "encore: cannot resolve type name %{public}s+0x%lx (len %zu): %{public}s", file ? file + 1 : "?",
