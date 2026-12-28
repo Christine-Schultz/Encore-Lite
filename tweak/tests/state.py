@@ -307,6 +307,30 @@ def already(phone):
     assert told(phone)[1] == ['a', 'c'] and told(phone)[0]['b'] == 'restored', told(phone)
 
 
+def picked(phone):
+    """An app that runs here is updated to a version for a newer iOS once that is asked for, and patched when that version is there, not before."""
+    phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
+    for name in 'ABC': newer(phone, name, '15.0')
+    newer(phone, 'D')
+    whole(phone, 'first')
+    assert told(phone) == ({'d': 'restored'}, [], ['D-1'], 0), told(phone)
+    for name in 'abd': (phone.choices / ('com.example.' + name)).write_text('want')
+    whole(phone, 'picked')
+    assert told(phone) == ({'d': 'restored'}, ['a', 'b'], ['D-1'], 0), told(phone)
+    assert plistlib.loads((phone.state / 'result.plist').read_bytes())['com.example.d']['error'] == 'App does not run without a patch'
+    (phone.choices / 'com.example.b').write_text('unwant')
+    whole(phone, 'not any more')
+    newer(phone, 'A', '16.0', version='2')          # one that runs here too: it goes on waiting for the other
+    whole(phone, 'an update for this iOS')
+    assert told(phone) == ({'d': 'restored'}, ['a'], ['D-1'], 0), told(phone)
+    for name in 'ABC': newer(phone, name, version='3')
+    whole(phone, 'updates')                         # as far as it gets here: there is no helper that decrypts
+    states, patched, left, tried = told(phone)
+    assert states == {'a': 'failed', 'b': 'restored', 'c': 'restored', 'd': 'restored'} and patched == ['a'] and left == ['B-3', 'C-3', 'D-1'] and tried, told(phone)
+    assert 'com.example.a' not in plistlib.loads((phone.state / 'here.plist').read_bytes())
+    quiet(phone, 'after updates')
+
+
 def upgraded(phone):
     """From a version without the list: patched apps go on being patched, the first patch that the update cut off is tried again, all else stays."""
     phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
@@ -343,7 +367,7 @@ def shared(phone):
 
 
 def main():
-    cases = [(c, '16') for c in (already, upgraded, shared, stopped, anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (already, upgraded, nowhere, late, arrival, anyway, stopped)]
+    cases = [(c, '16') for c in (already, picked, upgraded, shared, stopped, anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (already, picked, upgraded, nowhere, late, arrival, anyway, stopped)]
 
     def one(case):
         with tempfile.TemporaryDirectory(prefix='encore-state') as d:

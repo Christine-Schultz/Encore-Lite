@@ -83,9 +83,9 @@
 
 "status.runs" = "Runs on this iOS, needs no patch";
 "newer.row" = "Apps You Can Update";
-"newer.hint" = "Patched apps whose latest version needs a newer iOS.";
-"newer.header" = "Latest version needs a newer iOS";
-"newer.footer" = "Tap an app to update it in the App Store. Only patched apps are offered such versions. With automatic updates on, the App Store may also update these by itself. Pull down to look again.";
+"newer.hint" = "Apps you have whose latest version needs a newer iOS.";
+"newer.header" = "Patched Apps";
+"newer.footer" = "Tap an app to update it in the App Store. With automatic updates on, the App Store may also update these by itself. Pull down to look again.";
 "newer.loading" = "Checking…";
 "newer.none" = "Nothing to update";
 "newer.failed" = "Could not check";
@@ -95,6 +95,15 @@
 "newer.open" = "Open App Store";
 "newer.needs" = "%@ → %@, needs iOS %@";
 "newer.warning" = "You have version %@.\nThe new version is %@ and needs iOS %@.\n\n1. Tap Update in the App Store.\n2. Encore Lite then patches it by itself, which takes a minute or two. It does not open before that.\n\nNot every app works after patching. The version you have now is noted under Previous Versions.";
+"others.header" = "Apps You Can Patch";
+"others.footer" = "These run without a patch, and their latest version needs a newer iOS. They stay as they are, and the App Store does not offer that version, until you pick one here.";
+"others.ask" = "Update and patch %@?";
+"others.yes" = "Update and Patch";
+"others.undo" = "Leave as It Is";
+"others.wait" = "Getting ready…";
+"others.picked" = "Picked. Tap Update in the App Store.";
+"others.busy" = "Encore Lite is still busy. Try again in a minute.";
+"others.warning" = "You have version %@, which runs without a patch.\nThe new version is %@ and needs iOS %@.\n\n1. The App Store opens. Tap Update there.\n2. Encore Lite then patches the app, which takes a minute or two. It does not open before that.\n\nNot every app works after patching, and you may not be able to go back to the version you have now.";
 "versions" = "Previous Versions";
 "versions.id" = "%@ (version ID %@)";
 "versions.row" = "%@ → %@, %@";

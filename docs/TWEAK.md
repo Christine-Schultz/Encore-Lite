@@ -60,7 +60,12 @@ Apps that were here already are not patched by themselves: those on the phone wh
 0.5.7, or when the package was removed and installed again), and those installed later that run without a patch. `encore-patch` keeps them in
 `here.plist` in its state folder (`look` in `main.mm`). One leaves the list when it is patched by hand ("Patch", or "Patch Anyway"), or
 when it is gone for some seconds: an app that is deleted or offloaded and installed again is new. A new app stays new until it is patched, so a patch
-that was cut off or failed is tried again. If such an app is updated to a version for a newer iOS after all, by an update that was under way or on an iOS
+that was cut off or failed is tried again.
+
+"Apps You Can Patch" in the control app's list of updates has those that run here and whose latest version needs a newer iOS. The daemon does not know
+of these versions, so the app looks all of them up in Apple's public list, in the App Store that each is from (`front` in `versions.plist`). Picking
+one asks for `want`: it is marked in `here.plist` and is in `patched.plist` from then on, so the App Store delivers the version for the newer iOS, and it
+is patched when it is there. `unwant` takes that back. If an unpatched app that was not picked is updated to a version for a newer iOS after all, by an update that was under way or on an iOS
 where the list cannot be split, it is left alone, a notification says once that it needs a patch now, and the control app offers it. Apps from an
 IPA file or decrypt.day are patched as before.
 

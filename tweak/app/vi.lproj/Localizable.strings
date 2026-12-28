@@ -83,9 +83,9 @@
 
 "status.runs" = "Chạy được trên iOS này, không cần vá";
 "newer.row" = "Ứng dụng có thể cập nhật";
-"newer.hint" = "Ứng dụng đã vá mà phiên bản mới nhất cần iOS mới hơn.";
-"newer.header" = "Bản mới nhất cần iOS mới hơn";
-"newer.footer" = "Chọn ứng dụng để cập nhật trong App Store. Chỉ ứng dụng đã vá mới được cung cấp các phiên bản này. Nếu bật tự động cập nhật, App Store cũng có thể tự cập nhật chúng. Kéo xuống để kiểm tra lại.";
+"newer.hint" = "Ứng dụng bạn đang có mà phiên bản mới nhất cần iOS mới hơn.";
+"newer.header" = "Ứng dụng đã vá";
+"newer.footer" = "Chọn ứng dụng để cập nhật trong App Store. Nếu bật tự động cập nhật, App Store cũng có thể tự cập nhật chúng. Kéo xuống để kiểm tra lại.";
 "newer.loading" = "Đang kiểm tra…";
 "newer.none" = "Không có gì để cập nhật";
 "newer.failed" = "Không kiểm tra được";
@@ -95,6 +95,15 @@
 "newer.open" = "Mở App Store";
 "newer.needs" = "%@ → %@, cần iOS %@";
 "newer.warning" = "Bạn đang dùng phiên bản %@.\nPhiên bản mới là %@ và cần iOS %@.\n\n1. Chạm Cập nhật trong App Store.\n2. Sau đó Encore Lite tự vá ứng dụng, mất một hai phút. Ứng dụng chưa mở được trước khi vá xong.\n\nKhông phải ứng dụng nào cũng chạy được sau khi vá. Phiên bản bạn đang có được ghi lại trong mục Phiên bản trước.";
+"others.header" = "Ứng dụng có thể vá";
+"others.footer" = "Các ứng dụng này chạy được mà không cần vá, còn phiên bản mới nhất cần iOS mới hơn. Chúng được giữ nguyên và App Store không cung cấp phiên bản đó cho đến khi bạn chọn ở đây.";
+"others.ask" = "Cập nhật và vá %@?";
+"others.yes" = "Cập nhật và vá";
+"others.undo" = "Giữ nguyên";
+"others.wait" = "Đang chuẩn bị…";
+"others.picked" = "Đã chọn. Chạm Cập nhật trong App Store.";
+"others.busy" = "Encore Lite vẫn đang bận. Hãy thử lại sau một phút.";
+"others.warning" = "Bạn đang dùng phiên bản %@, chạy được mà không cần vá.\nPhiên bản mới là %@ và cần iOS %@.\n\n1. App Store sẽ mở ra. Chạm Cập nhật ở đó.\n2. Sau đó Encore Lite vá ứng dụng, mất một hai phút. Ứng dụng chưa mở được trước khi vá xong.\n\nKhông phải ứng dụng nào cũng chạy được sau khi vá, và có thể bạn không quay lại được phiên bản hiện tại.";
 "versions" = "Phiên bản trước";
 "versions.id" = "%@ (ID phiên bản %@)";
 "versions.row" = "%@ → %@, %@";

@@ -903,23 +903,38 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
     return NSOrderedSame;
 }
 
+// The apps that were here already, as encore-patch keeps them (hereAlready in patcher/main.mm). 2: picked in the list of updates.
+static NSDictionary *hereAlready(void) { return [NSDictionary dictionaryWithContentsOfFile:stateFile(@"here.plist")]; }
+static BOOL picked(NSDictionary *here, NSString *identifier) { return [here[identifier] intValue] == 2; }
+static BOOL runsHere(NSDictionary *note) {
+    NSString *minimum = text(note[@"now"][@"minimum"]);
+    return minimum.length && compareVersions(minimum, UIDevice.currentDevice.systemVersion) != NSOrderedDescending;
+}
+
 // The App Store's daemon knows which installed apps have an update, but not what they need: that is in Apple's public list of apps.
+// For apps that are not patched the daemon only knows updates that run here (EncoreInstaller), so all of those are looked up in that list.
 // Nothing is installed by this. The daemon is asked for a fresh list first: its own can be months old.
 @interface NewerVersions : NSObject
-@property (nonatomic, readonly) NSArray<NSDictionary *> *apps;      // id, name, version, minimum, track; nil before the first answer
+@property (nonatomic, readonly) NSArray<NSDictionary *> *apps;      // patched ones: id, name, version, minimum, track; nil before the first answer
+@property (nonatomic, readonly) NSArray<NSDictionary *> *others;    // the same for those that run here without a patch
 @property (nonatomic, readonly) BOOL loading;
 @property (nonatomic, readonly) NSString *error;
 + (instancetype)shared;
 - (void)load:(BOOL)again;
 @end
 @implementation NewerVersions { NSArray<NSDictionary *> *_apps; NSDate *_when; NSObject *_run; }
-// Only patched ones: the App Store does not offer the others a version for a newer iOS. Without what was updated
-// since: the daemon's list lags behind. Muse calls itself 21.0.0, and the App Store the same one 21.0.
+// Without what was updated since: the daemon's list lags behind. Muse calls itself 21.0.0, and the App Store the same one 21.0.
 - (NSArray<NSDictionary *> *)apps {
-    NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")]; NSArray *patched = ELPatchedApps();
+    NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")]; NSArray *patched = ELPatchedApps(); NSDictionary *here = hereAlready();
     return [_apps filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *app, NSDictionary *bindings) {
         NSString *now = text(notes[app[@"id"]][@"now"][@"version"]);
-        return [patched containsObject:app[@"id"]] && (!now.length || compareVersions(now, app[@"version"]) != NSOrderedSame);
+        return [patched containsObject:app[@"id"]] && !picked(here, app[@"id"]) && (!now.length || compareVersions(now, app[@"version"]) != NSOrderedSame);
+    }]];
+}
+- (NSArray<NSDictionary *> *)others {
+    NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")], *here = hereAlready(); NSArray *patched = ELPatchedApps();
+    return [_apps filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *app, NSDictionary *bindings) {
+        return (picked(here, app[@"id"]) || ![patched containsObject:app[@"id"]]) && runsHere(notes[app[@"id"]]) && compareVersions(text(notes[app[@"id"]][@"now"][@"version"]), app[@"version"]) == NSOrderedAscending;
     }]];
 }
 + (instancetype)shared { static NewerVersions *one; static dispatch_once_t once; dispatch_once(&once, ^{ one = [self new]; }); return one; }
@@ -960,13 +975,23 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
         if (!byCountry[code]) byCountry[code] = [NSMutableArray array];
         [byCountry[code] addObject:track]; installed[track] = identifier;
     }
+    // By the number of the App Store that an app is from, as iOS noted it.
+    NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")], *names = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"names.plist")];
+    if (reportsNewer()) for (NSString *identifier in names) {
+        NSString *track = text(notes[identifier][@"track"]), *front = text(notes[identifier][@"front"]);
+        if (track.longLongValue <= 0 || front.longLongValue <= 0 || installed[track] || !runsHere(notes[identifier])) continue;
+        if (!byCountry[front]) byCountry[front] = [NSMutableArray array];
+        [byCountry[front] addObject:track]; installed[track] = identifier;
+    }
     NSMutableArray *found = [NSMutableArray array]; __block NSError *failed = nil; dispatch_group_t group = dispatch_group_create();
     NSString *system = UIDevice.currentDevice.systemVersion;
     for (NSString *code in byCountry) for (NSUInteger i = 0; i < byCountry[code].count; i += 50) {
         NSArray *some = [byCountry[code] subarrayWithRange:NSMakeRange(i, MIN(50, byCountry[code].count - i))];
-        NSURL *url = [NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/lookup?entity=software&country=%@&id=%@", code, [some componentsJoinedByString:@","]]];
+        NSString *front = code.longLongValue > 0 ? code : nil, *country = front ? @"" : [@"&country=" stringByAppendingString:code];
+        NSMutableURLRequest *url = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithFormat:@"https://itunes.apple.com/lookup?entity=software%@&id=%@", country, [some componentsJoinedByString:@","]]]];
+        if (front) [url setValue:front forHTTPHeaderField:@"X-Apple-Store-Front"];
         dispatch_group_enter(group);
-        [[NSURLSession.sharedSession dataTaskWithURL:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
+        [[NSURLSession.sharedSession dataTaskWithRequest:url completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
             NSDictionary *answer = data ? [NSJSONSerialization JSONObjectWithData:data options:0 error:nil] : nil;
             NSArray *results = [answer isKindOfClass:NSDictionary.class] && [answer[@"results"] isKindOfClass:NSArray.class] ? answer[@"results"] : nil;
             @synchronized (found) {
@@ -1046,9 +1071,11 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 }
 @end
 
+// First the patched apps, then those that run here without a patch. One of these is updated only after it was picked: encore-patch notes that, and
+// EncoreInstaller lets the App Store have the newer version of it.
 @interface NewerController : UITableViewController
 @end
-@implementation NewerController { NSDictionary *_notes; NSArray<NSDictionary *> *_apps; }
+@implementation NewerController { NSDictionary *_notes, *_here; NSArray<NSDictionary *> *_apps, *_others; NSString *_waiting; }
 - (instancetype)init { return [super initWithStyle:UITableViewStyleInsetGrouped]; }
 - (void)viewDidLoad {
     [super viewDidLoad]; self.title = EL(@"newer.row");
@@ -1060,13 +1087,15 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 }
 - (void)again { [NewerVersions.shared load:YES]; }
 - (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self changed]; }
-- (void)changed { _notes = versionNotes(); _apps = NewerVersions.shared.apps; if (!NewerVersions.shared.loading) [self.refreshControl endRefreshing]; [self.tableView reloadData]; }
-- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return MAX((NSInteger)_apps.count, 1); }
-- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section { return _apps.count ? EL(@"newer.header") : nil; }
-- (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section { return NewerVersions.shared.error ?: EL(@"newer.footer"); }
+- (void)changed { _notes = versionNotes(); _here = hereAlready(); _apps = NewerVersions.shared.apps; _others = NewerVersions.shared.others; if (!NewerVersions.shared.loading) [self.refreshControl endRefreshing]; [self.tableView reloadData]; }
+- (NSArray<NSDictionary *> *)in:(NSInteger)section { return section ? _others : _apps; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return 2; }
+- (NSInteger)tableView:(UITableView *)table numberOfRowsInSection:(NSInteger)section { return MAX((NSInteger)[self in:section].count, 1); }
+- (NSString *)tableView:(UITableView *)table titleForHeaderInSection:(NSInteger)section { return section ? EL(@"others.header") : EL(@"newer.header"); }
+- (NSString *)tableView:(UITableView *)table titleForFooterInSection:(NSInteger)section { return section ? EL(@"others.footer") : NewerVersions.shared.error ?: EL(@"newer.footer"); }
 - (UITableViewCell *)tableView:(UITableView *)table cellForRowAtIndexPath:(NSIndexPath *)at {
     UITableViewCell *cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:nil];
-    UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration]; NSArray *apps = _apps;
+    UIListContentConfiguration *content = [UIListContentConfiguration subtitleCellConfiguration]; NSArray *apps = [self in:at.section];
     if (!apps.count) {
         content.text = NewerVersions.shared.loading ? EL(@"newer.loading") : apps ? EL(@"newer.none") : EL(@"newer.failed");
         content.textProperties.color = UIColor.secondaryLabelColor; cell.selectionStyle = UITableViewCellSelectionStyleNone;
@@ -1075,6 +1104,8 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
         content.text = app[@"name"]; content.textProperties.numberOfLines = 1;
         content.secondaryText = [NSString stringWithFormat:EL(@"newer.needs"), text(_notes[app[@"id"]][@"now"][@"version"]).length ? _notes[app[@"id"]][@"now"][@"version"] : @"?", app[@"version"], app[@"minimum"]];
         content.secondaryTextProperties.color = UIColor.secondaryLabelColor;
+        if ([_waiting isEqual:app[@"id"]]) content.secondaryText = EL(@"others.wait");
+        else if (picked(_here, app[@"id"])) { content.secondaryText = EL(@"others.picked"); content.secondaryTextProperties.color = UIColor.systemOrangeColor; }
         content.image = iconOf(app[@"id"]);
         content.imageProperties.maximumSize = content.imageProperties.reservedLayoutSize = CGSizeMake(36, 36);
         content.imageProperties.tintColor = UIColor.tertiaryLabelColor;
@@ -1086,10 +1117,46 @@ static NSString *dayOf(NSDate *date) { return [date isKindOfClass:NSDate.class] 
 - (void)openStore:(NSDictionary *)app {
     [UIApplication.sharedApplication openURL:[NSURL URLWithString:[@"itms-apps://apps.apple.com/app/id" stringByAppendingString:app[@"track"]]] options:@{} completionHandler:nil];
 }
+- (void)say:(NSString *)title because:(NSString *)message {
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:title message:message preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"ok") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+// Not before encore-patch has noted it: the App Store would still get the version for this iOS.
+- (void)openStore:(NSDictionary *)app when:(BOOL)allowed tries:(int)left {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 2), dispatch_get_main_queue(), ^{
+        if (![self->_waiting isEqual:app[@"id"]]) return;
+        const BOOL done = [ELPatchedApps() containsObject:app[@"id"]] == allowed;
+        if (!done && left) { [self openStore:app when:allowed tries:left - 1]; return; }
+        self->_waiting = nil; [self changed];
+        if (!self.view.window) return;
+        if (!done) [self say:EL(@"error.request") because:EL(@"others.busy")];
+        else if (allowed) [self openStore:app];
+    });
+}
+- (void)request:(NSString *)action for:(NSDictionary *)app {
+    NSString *error = ask(app[@"id"], action);
+    if (error) { [self say:EL(@"error.request") because:error]; return; }
+    _waiting = app[@"id"]; [self changed];
+    [self openStore:app when:[action isEqual:@"want"] tries:60];
+}
+- (void)choose:(NSDictionary *)app {
+    const BOOL already = picked(_here, app[@"id"]);
+    UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:already ? EL(@"newer.ask") : EL(@"others.ask"), app[@"name"]]
+        message:[NSString stringWithFormat:EL(@"others.warning"), versionName(_notes[app[@"id"]][@"now"]), app[@"version"], app[@"minimum"]] preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:already ? EL(@"newer.open") : EL(@"others.yes") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
+        if (already) [self openStore:app]; else [self request:@"want" for:app];
+    }]];
+    if (already) [alert addAction:[UIAlertAction actionWithTitle:EL(@"others.undo") style:UIAlertActionStyleDestructive handler:^(UIAlertAction *a) { [self request:@"unwant" for:app]; }]];
+    [alert addAction:[UIAlertAction actionWithTitle:EL(@"cancel") style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
 - (void)tableView:(UITableView *)table didSelectRowAtIndexPath:(NSIndexPath *)at {
     [table deselectRowAtIndexPath:at animated:YES];
-    if (at.row >= (NSInteger)_apps.count) return;
-    NSDictionary *app = _apps[at.row];
+    NSArray *apps = [self in:at.section];
+    if (at.row >= (NSInteger)apps.count || _waiting) return;
+    NSDictionary *app = apps[at.row];
+    if (at.section) { [self choose:app]; return; }
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:[NSString stringWithFormat:EL(@"newer.ask"), app[@"name"]]
         message:[NSString stringWithFormat:EL(@"newer.warning"), versionName(_notes[app[@"id"]][@"now"]), app[@"version"], app[@"minimum"]] preferredStyle:UIAlertControllerStyleAlert];
     [alert addAction:[UIAlertAction actionWithTitle:EL(@"newer.open") style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
@@ -1512,7 +1579,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     } else if (kind == SectionNewer) {
         NewerVersions *newer = NewerVersions.shared;
         content = [UIListContentConfiguration valueCellConfiguration];
-        content.text = EL(@"newer.row"); content.secondaryText = newer.apps ? [NSString stringWithFormat:@"%lu", (unsigned long)newer.apps.count] : newer.loading ? EL(@"newer.loading") : nil;
+        content.text = EL(@"newer.row"); content.secondaryText = newer.apps ? [NSString stringWithFormat:@"%lu", (unsigned long)(newer.apps.count + newer.others.count)] : newer.loading ? EL(@"newer.loading") : nil;
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle = UITableViewCellSelectionStyleDefault;
     } else if (kind == SectionFiles) {

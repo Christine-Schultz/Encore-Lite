@@ -1428,13 +1428,15 @@ static bool outdated(const App &a, NSDictionary *record) {
 static NSString *updateOf(const App &a, NSString *adapter) { return [NSString stringWithFormat:@"%@ %@", buildOf(a), adapter]; }
 
 // The apps that were here already: on the phone when Encore Lite looked for the first time, or installed since for this iOS. They are not patched by
-// themselves, whatever the App Store makes of them later, only when the user asks for it. By identifier, with YES for one that needs a newer iOS.
-// What is patched is not one of them.
+// themselves, whatever the App Store makes of them later, only when the user asks for it. By identifier, with 1 for one that needs a newer iOS, and 2 for one
+// that runs here and that the user picked ("want"): the App Store may update it to a version for a newer iOS, and then it is patched. What is patched
+// is not one of them.
+enum { HereRuns = 0, HereNeedsNewer = 1, HerePicked = 2 };
 static std::mutex sHereLock;                // for changing it
 static NSDictionary *hereAlready() { return [NSDictionary dictionaryWithContentsOfFile:statePath(@"here.plist")]; }
 // Whether an update of this app is patched without a question, as a new app is. One with a mark was installed by the control app, which said so.
 static bool byItself(const App &a, NSDictionary *here) {
-    return recordOf(a.identifier) || a.waits || ((a.needsNewer || a.decrypted) && here && !here[a.identifier]);
+    return recordOf(a.identifier) || a.waits || [here[a.identifier] intValue] == HerePicked || ((a.needsNewer || a.decrypted) && here && !here[a.identifier]);
 }
 
 // What the control app shows. `state`: unsupported, waiting, restored (or here already), failed, patched, outdated (patched by a version
@@ -1597,7 +1599,16 @@ static int one(NSString *identifier, NSString *what, NSString *reason) {
 // Changes when an app arrives, is updated or goes.
 static struct timespec appsChanged() { struct stat st; return stat(kApps.fileSystemRepresentation, &st) ? timespec{} : st.st_mtimespec; }
 
+static bool pick(NSString *identifier, bool picked) {
+    std::lock_guard<std::mutex> lock(sHereLock);
+    NSMutableDictionary *here = [hereAlready() mutableCopy];
+    if (!here || (!picked && [here[identifier] intValue] != HerePicked)) return false;
+    here[identifier] = @(picked ? HerePicked : HereRuns);
+    tell(@"here.plist", here);
+    return true;
+}
 static void setSkipped(NSString *identifier, bool skipped) {
+    if (skipped) pick(identifier, false);
     NSString *path = statePath(@"skip.plist");
     NSMutableArray *list = [NSMutableArray arrayWithContentsOfFile:path] ?: [NSMutableArray array];
     [list removeObject:identifier]; if (skipped) [list addObject:identifier];
@@ -1630,7 +1641,7 @@ static void clearLogs() {
 }
 
 // The control app asks by leaving a file in kChoices, named after the app, that says "adapt" (patch it, or update its patch), "leave"
-// (as the App Store delivers it, from now on), "discard" (the kept files) or "libraries" (copy ours into it again). Or one that says
+// (as the App Store delivers it, from now on), "discard" (the kept files), "libraries" (copy ours into it again), "want" (HerePicked) or "unwant". Or one that says
 // "clear-logs", or "clean", for what a run that was cut off left in kWork: automaticPass has just removed that when it gets here.
 // Anyone may write there, so whatever is in it is only a wish: nothing else can be asked for, and only for installed apps.
 // While this file is there, an app that is patched already is only updated when that is asked for. The control app makes and removes
@@ -1687,6 +1698,14 @@ static NSString *serve(NSString *identifier, NSString *action) {
         say(@"%@: left alone from now on", a.name);
         return nil;
     }
+    if ([action isEqual:@"want"]) {
+        if (a.needsNewer || conditionOf(a) != Store) fail(@"%@ does not run without a patch", a.name);
+        setSkipped(identifier, false);
+        if (!pick(identifier, true)) fail(@"cannot write the list");
+        say(@"%@: may be updated to a version for a newer iOS, and is patched then", a.name);
+        return nil;
+    }
+    if ([action isEqual:@"unwant"]) { pick(identifier, false); return nil; }
     if ([action isEqual:@"export"]) {
         NSString *file = separately(a, @"export");
         notify(identifier, [NSString stringWithFormat:ELText(@"%@ is exported", @"“%@”已导出"), a.name], ELText(@"Open Encore Lite to share the IPA.", @"打开 Encore Lite 即可分享 IPA。"));
@@ -1737,7 +1756,7 @@ static bool serveRequests() {
     for (NSString *identifier in requests()) @autoreleasepool {
         NSString *action = requestFor(identifier);
         remove([kChoices stringByAppendingPathComponent:identifier]);       // first, so that a request that ends badly is not repeated
-        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"export", @"stop"] containsObject:action]) continue;
+        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"export", @"stop", @"want", @"unwant"] containsObject:action]) continue;
         say(@"%@: asked for: %@", identifier, action);
         NSString *error = @"", *file = nil; any = true;
         try { file = serve(identifier, action); } catch (const Stopped &) { publishNow(); continue; } catch (const std::exception &e) { error = @(e.what()) ?: @"unknown error"; say(@"%@: %@", identifier, error); }
@@ -1760,9 +1779,9 @@ static void noteVersions() {
         NSString *shown = text(infoOf(a.path)[@"CFBundleShortVersionString"]); if (!shown.length) shown = a.version;
         if (!shown.length) continue;
         const bool same = [before[@"version"] isEqual:shown] && [before[@"build"] isEqual:a.version];
-        if (same && before[@"store"]) continue;
+        if (same && before[@"store"] && known[@"front"]) continue;
         NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:[a.path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
-        id store = metadata[@"softwareVersionExternalIdentifier"], track = metadata[@"itemId"];
+        id store = metadata[@"softwareVersionExternalIdentifier"], track = metadata[@"itemId"], front = metadata[@"s"];       // the last: which country's App Store
         if (same && !store) continue;
         NSMutableDictionary *now = [@{@"version": shown, @"build": a.version, @"minimum": a.minimum} mutableCopy];
         if (store) now[@"store"] = [NSString stringWithFormat:@"%@", store];
@@ -1774,6 +1793,7 @@ static void noteVersions() {
             say(@"%@ was %@, now it is %@", a.name, before[@"version"], shown);
         }
         entry[@"now"] = now; entry[@"name"] = a.name; if (track) entry[@"track"] = [NSString stringWithFormat:@"%@", track];
+        if (front) entry[@"front"] = [NSString stringWithFormat:@"%@", front];
         all[a.identifier] = entry;
     }
     if (![all isEqual:old]) tell(file, all);
@@ -1817,6 +1837,7 @@ static void look() {
         if (recordOf(a.identifier) || conditionOf(a) == Patched) { [here removeObjectForKey:a.identifier]; continue; }
         // The update of this package ended its first patch.
         if (!old && [working[@"id"] isEqual:a.identifier] && ![working[@"keeps"] boolValue]) continue;
+        if (before.intValue == HerePicked) { if (a.needsNewer) [here removeObjectForKey:a.identifier]; continue; }      // it came: new from now on
         if (old && !before && (a.needsNewer || a.decrypted)) continue;                  // new
         here[a.identifier] = @(a.needsNewer);
         if (!before || before.boolValue || !a.needsNewer || a.waits) continue;
