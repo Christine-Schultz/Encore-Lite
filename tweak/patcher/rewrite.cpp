@@ -54,6 +54,7 @@ void eachCommand(const Bytes &d, const std::function<void(uint32_t cmd, uint32_t
 }
 
 const std::string kSwiftUI = "/System/Library/Frameworks/SwiftUI.framework/SwiftUI";
+const std::string kCoreLocation = "/System/Library/Frameworks/CoreLocation.framework/CoreLocation";
 
 std::string overlayLeaf(const std::string &path) {           // /usr/lib/swift/libswiftNetwork.dylib -> Network
     std::string base = path.substr(path.rfind('/') + 1);
@@ -461,6 +462,8 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (sys.listed(path) ? sys.has(path, n) : !(known(found.missing, leaf, n) || unavailable(path, leaf, found, sys))) return "";
         // iOS 18 split SwiftUI in two. Xcode links the half through the whole, other tools name it directly.
         if (encore_library_leaf(path) == "SwiftUICore" && sys.has(kSwiftUI, n)) return kSwiftUI;
+        // iOS 26 moved the plain types of CoreLocation, such as CLLocation, to a framework of their own.
+        if (leaf == "_LocationEssentials" && sys.has(kCoreLocation, n)) return kCoreLocation;
         if (starts(n, "_$s")) for (auto &o : sys.overlays()) if (sys.has(o, n)) return o;
         return "";
     };
@@ -473,7 +476,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (starts(n, "_$s")) for (auto &o : sys.overlays()) if (sys.has(o, n)) return o;
         return "";
     };
-    bool needsSwiftUI = false;
+    bool needsSwiftUI = false, needsLocation = false;
 
     std::set<std::string> directOverlays;
     std::unordered_set<std::string> forced = S.forced;
@@ -489,12 +492,14 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         std::string moved = movedProvider(e);
         if (moved.empty() && !overlayLeaf(returnedTo(e)).empty()) moved = returnedTo(e);
         if (moved == kSwiftUI) needsSwiftUI = true;
+        else if (moved == kCoreLocation) needsLocation = true;
         else if (!moved.empty() && !reexportOverlays.count(overlayLeaf(moved))) directOverlays.insert(overlayLeaf(moved));
     }
 
     std::vector<std::string> wanted = {S.compatPath}, added;
     for (auto &leaf : directOverlays) wanted.push_back("/usr/lib/swift/libswift" + leaf + ".dylib");
     if (needsSwiftUI) wanted.push_back(kSwiftUI);
+    if (needsLocation) wanted.push_back(kCoreLocation);
     std::map<std::string, uint32_t> ordinalOf;
     for (size_t i = 0; i < libs.size(); i++) ordinalOf.emplace(libs[i], (uint32_t)i + 1);
     for (auto &path : wanted) if (ordinalOf.emplace(path, (uint32_t)(libs.size() + added.size() + 1)).second) added.push_back(path);

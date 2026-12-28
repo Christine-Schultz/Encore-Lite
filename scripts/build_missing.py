@@ -236,6 +236,14 @@ def compile_objects(work, modern=False):
         sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in ('Keyframes', 'Animators', 'Scrolling', 'Shaders', 'ShaderEffects', 'Styles',
                                     'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'MoreAPI', 'Later', 'AnimatorModifiers',
                                     'GestureRepresentable')], 'swiftui.o', 'SwiftUI')
+        # iOS 26, most of it written for iOS 17 first: glass, corners, and the analysis of speech.
+        compat = ROOT / 'tweak/ios17/compat'
+        sw('EncoreGlass', [compat / 'Glass17.swift', 'swiftui/Corners26.swift'], 'glass.o', 'SwiftUI', extra=checks_off + noauto + ['-suppress-warnings'])
+        for name, source, abi in (('EncoreRoles26', 'swiftui/Roles26.swift', None), ('EncoreCorners', 'uikit/Corners26.swift', 'UIKit'),
+                                  ('EncoreSpeech', 'frameworks/Speech26.swift', 'Speech'), ('EncoreIntents26', 'frameworks/Intents26.swift', 'AppIntents'),
+                                  ('EncoreSwift26', compat / 'Swift26.swift', 'Swift'), ('EncoreSmall26', compat / 'Small26.swift', None)):
+            sw(name, [source], name + '.o', abi, extra=checks_off + noauto + ['-suppress-warnings', '-Xfrontend', '-disable-cross-import-overlays'])
+        c(compat / 'System26.m')
         sw('EncoreIntentControls', ['swiftui/IntentControls.swift'], 'intent-controls.o', '_AppIntents_SwiftUI')
         sw('EncoreWidgetKitMissing', ['swiftui/Controls.swift'], 'widgetkit.o', 'WidgetKit')
         sw('EncoreMapKitMissing', ['swiftui/MapKitContent.swift'], 'mapkit.o', '_MapKit_SwiftUI', extra=checks_off)

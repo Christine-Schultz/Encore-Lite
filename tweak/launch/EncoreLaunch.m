@@ -8,13 +8,11 @@
 #import "../System.h"
 #include <dlfcn.h>
 #include <errno.h>
-#include <math.h>
 #include <notify.h>
 #include <signal.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
-#include <sys/stat.h>
 
 static id get(id object, const char *name) {
     SEL s = sel_registerName(name);
@@ -64,21 +62,23 @@ static void explain(NSString *header, NSString *message, NSString *app) {
 // ---- the ring on the icon ----
 //
 // An icon view asks its icon (SBLeafIcon) how far the download is, and the icon asks the app. An app that is installed (SBApplication) does not
-// answer that, so it is none. Here the icon answers for an app that waits. What the App Store itself says about a download comes first.
+// answer that, so it is none. Here the icon answers for an app that waits. What the App Store itself says about a download comes first, and
+// fills three quarters of the ring. There it stays during the patching, and then it fills up.
 // Everything is on the main thread, except looking at the files.
 
 enum { ProgressNone, ProgressWaiting, ProgressLoading };        // SpringBoardHome's numbers
 
-@interface EncoreLook : NSObject { @public BOOL waits, looking, fresh; NSTimeInterval looked; double span; time_t since; }
+@interface EncoreLook : NSObject { @public BOOL waits, looking; NSTimeInterval looked, done; }
 @end
 @implementation EncoreLook
 @end
 
-static const double kDownload = 0.6;                            // of the ring
+static const double kDownload = 0.75;                           // of the ring
 static BOOL rings;                                              // whether icons can show it: otherwise a tap is answered with words
 static NSHashTable *iconViews;
 static NSMutableDictionary<NSString *, EncoreLook *> *looks;    // by the path of the app
 static NSTimer *ticks;
+static NSMutableDictionary<NSString *, NSNumber *> *loaded;     // by identifier: when the App Store last said that it loads
 
 static NSString *pathOf(id application) {
     NSURL *url = get(application, "bundleURL");
@@ -92,7 +92,7 @@ static void redraw(NSString *path) {
 static void look(NSString *path);
 static void tick(void) {
     BOOL any = NO;
-    for (NSString *path in looks.allKeys) if (looks[path]->waits) { any = YES; look(path); redraw(path); }
+    for (NSString *path in looks.allKeys) if (looks[path]->waits) { any = YES; look(path); }
     if (!any) { [ticks invalidate]; ticks = nil; }
 }
 static void look(NSString *path) {
@@ -104,21 +104,15 @@ static void look(NSString *path) {
     one->looking = YES;
     dispatch_async(queue, ^{ @autoreleasepool {
         const BOOL waits = encoreWaits(path, ENCORE_LAUNCH_STATE, ENCORE_LAUNCH_MARKS);
-        time_t since = 0; double span = 60; BOOL fresh = YES;
-        if (waits) {
-            struct stat st;             // its folder is made when it is installed, so a restart of SpringBoard does not begin again
-            since = stat(path.stringByDeletingLastPathComponent.fileSystemRepresentation, &st) ? time(NULL) : st.st_birthtimespec.tv_sec;
-            if (time(NULL) - since > 1800) { since = time(NULL); fresh = NO; }         // it was there for long, and is patched only now
-            // Those for iOS 26 and later are decrypted another way. For the first one of an account that takes minutes.
-            id minimum = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Info.plist"]][@"MinimumOSVersion"];
-            if ([minimum isKindOfClass:NSString.class] && [minimum intValue] >= 26) span = 120;
-        }
         dispatch_async(dispatch_get_main_queue(), ^{
-            const BOOL changed = one->waits != waits;
+            const BOOL first = !one->looked, changed = one->waits != waits;
             one->looking = NO; one->looked = NSProcessInfo.processInfo.systemUptime; one->waits = waits;
-            if (waits && changed) { one->since = since; one->span = span; one->fresh = fresh; }
             if (waits && !ticks) ticks = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) { tick(); }];
-            if (changed) redraw(path);
+            if (changed && !waits) {                    // the ring fills up, and is gone after that
+                one->done = one->looked;
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC * 7 / 10), dispatch_get_main_queue(), ^{ one->done = 0; redraw(path); });
+            }
+            if (changed || first) redraw(path);
         });
     } });
 }
@@ -128,15 +122,16 @@ static EncoreLook *waitingIcon(id icon) {
     NSString *path = pathOfIcon(icon);
     if (![path containsString:@"/containers/Bundle/Application/"]) return nil;
     EncoreLook *one = looks[path];
-    if (!one || NSProcessInfo.processInfo.systemUptime - one->looked > 2) look(path);
-    return one && one->waits ? one : nil;
+    const NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (!one || now - one->looked > 2) look(path);
+    if (one && one->looked) return one->waits || one->done ? one : nil;
+    // Not looked at yet. If it was loading a moment ago the ring stays, not to go and come back.
+    static EncoreLook *presumed;
+    if (!presumed) { presumed = [EncoreLook new]; presumed->waits = YES; }
+    NSString *identifier = get(icon, "applicationBundleID");
+    return identifier && loaded[identifier] && now - loaded[identifier].doubleValue < 3 ? presumed : nil;
 }
-// How long it takes is not known. This goes on ever more slowly and never says that it is done.
-static double filled(EncoreLook *one) {
-    const double seconds = MAX(0, difftime(time(NULL), one->since));
-    const double from = one->fresh ? kDownload : 0.05;
-    return from + (0.97 - from) * seconds / (seconds + one->span);
-}
+static double filled(EncoreLook *one) { return one->waits ? kDownload : 1; }
 // The download fills only the first part, for the ring not to go back when the patching begins. Which apps will need that is not known yet: the
 // others are done a little earlier than it looked.
 static BOOL sharesRing(id icon) {
@@ -147,7 +142,7 @@ static BOOL has(const char *cls, const char *name) { return class_getInstanceMet
 static void hookIcons(void) {
     if (!has("SBLeafIcon", "progressState") || !has("SBLeafIcon", "progressPercent") || !has("SBLeafIcon", "isProgressPaused")
         || !has("SBIconView", "_updateProgressAnimated:") || !has("SBIconView", "icon") || !has("SBHApplicationIcon", "application")) return;
-    iconViews = [NSHashTable weakObjectsHashTable]; looks = [NSMutableDictionary dictionary];
+    iconViews = [NSHashTable weakObjectsHashTable]; looks = [NSMutableDictionary dictionary]; loaded = [NSMutableDictionary dictionary];
     __block IMP state = NULL, percent = NULL, paused = NULL, update = NULL;
     SEL stateName = sel_registerName("progressState"), percentName = sel_registerName("progressPercent"), pausedName = sel_registerName("isProgressPaused"),
         updateName = sel_registerName("_updateProgressAnimated:");
@@ -171,6 +166,7 @@ static void hookIcons(void) {
     if (!percent || !paused) return;
     state = hook("SBLeafIcon", "progressState", "q@:", ^long long(id self) {
         const long long own = ((long long (*)(id, SEL))state)(self, stateName);
+        if (own != ProgressNone && NSThread.isMainThread && sharesRing(self)) loaded[get(self, "applicationBundleID")] = @(NSProcessInfo.processInfo.systemUptime);
         return own == ProgressNone && waitingIcon(self) ? ProgressLoading : own;
     });
     rings = state != NULL;

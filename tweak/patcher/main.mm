@@ -1542,18 +1542,20 @@ static void report() {
     tell(@"status.plist", out);
 }
 
-// Tells EncoreLaunch which apps not to hold back, although they are as the App Store delivered them: those the user restored, and
+// Tells EncoreStore which apps need nothing more ("settled"), and EncoreLaunch which ones not to hold back, although they are as the App Store delivered them: those the user restored, and
 // those that failed `tries` times, with the reason. Paths, because an update of an app has another one and is new again.
 static void publish(const std::vector<App> &apps, NSArray *skipped, NSDictionary *failures, int tries) {
-    NSMutableArray *left = [NSMutableArray array], *waits = [NSMutableArray array]; NSMutableDictionary *failed = [NSMutableDictionary dictionary], *names = [NSMutableDictionary dictionary];
+    NSMutableArray *left = [NSMutableArray array], *waits = [NSMutableArray array], *settled = [NSMutableArray array]; NSMutableDictionary *failed = [NSMutableDictionary dictionary], *names = [NSMutableDictionary dictionary];
     for (auto &a : apps) {
         names[a.identifier] = a.name;
         if (a.hidden) [waits addObject:a.path];
+        const Condition condition = conditionOf(a);             // unreadable: it is still arriving
+        if (!a.waits && condition != Unreadable && (!a.needsNewer || condition != Store)) [settled addObject:a.path];
         NSDictionary *failure = failures[a.identifier];
         if ([skipped containsObject:a.identifier]) [left addObject:a.path];
         else if ([failure[@"build"] isEqual:buildOf(a)] && [failure[@"tries"] intValue] >= tries) { [left addObject:a.path]; failed[a.path] = text(failure[@"reason"]); }
     }
-    [@{@"left": left, @"failed": failed, @"waits": waits} writeToFile:kLaunchState atomically:YES];
+    [@{@"left": left, @"failed": failed, @"waits": waits, @"settled": [settled arrayByAddingObjectsFromArray:left]} writeToFile:kLaunchState atomically:YES];
     chmod(kLaunchState.fileSystemRepresentation, 0644);
     notify_post("dev.px86.encore-lite.waiting");           // EncoreLaunch: which icons show the ring
     [names writeToFile:statePath(@"names.plist") atomically:YES];       // of what is installed, for the list in the control app
@@ -1919,7 +1921,7 @@ static bool automaticPass() {
             if (tries != 1) tellFailure(a, update, @(e.what()), tries == 0);        // the first time and the last
         }
         [failures writeToFile:statePath(@"failures.plist") atomically:YES];
-        report();
+        publishNow();
     }
     const struct timespec now = appsChanged();
     const bool again = patched || chosen || requests().count || manual != manualUpdates() || now.tv_sec != before.tv_sec || now.tv_nsec != before.tv_nsec;

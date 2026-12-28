@@ -4,7 +4,7 @@ import SwiftUI
 
 extension Text {
     @available(iOS 17.0, *)
-    public struct Layout: RandomAccessCollection {
+    public struct Layout: RandomAccessCollection, Equatable {
         public struct TypographicBounds: Equatable {
             public var origin: CGPoint = .zero
             public var width: CGFloat = 0
@@ -28,12 +28,15 @@ extension Text {
             public func distance(to other: Self) -> Int { other.value - value }
         }
 
-        public struct RunSlice {
+        public struct RunSlice: Equatable {
+            public var run: Text.EncoreSwiftUIMissing::Layout.Run
+            public var indices: Range<Int>
+            public init(run: Text.EncoreSwiftUIMissing::Layout.Run, indices: Range<Int>) { self.run = run; self.indices = indices }
             public var characterIndices: [CharacterIndex] { [] }
             public var typographicBounds: TypographicBounds { TypographicBounds() }
         }
 
-        public struct Run: RandomAccessCollection {
+        public struct Run: RandomAccessCollection, Equatable {
             public var characterIndices: [CharacterIndex] { [] }
             public subscript<T: TextAttribute>(key: T.Type) -> T? { nil }
             let items: [RunSlice]
@@ -42,7 +45,7 @@ extension Text {
             public subscript(position: Int) -> RunSlice { items[position] }
         }
 
-        public struct Line: RandomAccessCollection {
+        public struct Line: RandomAccessCollection, Equatable {
             let items: [Run]
             public var startIndex: Int { 0 }
             public var endIndex: Int { items.count }

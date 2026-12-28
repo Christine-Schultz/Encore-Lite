@@ -11,6 +11,8 @@
 #import <UIKit/UIKit.h>
 #import "../Localization.h"
 #import "../System.h"
+#import "../../shims/common/SystemVersion.h"
+#include <notify.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
@@ -72,6 +74,39 @@ static void readInstalledApps(void) {
     installedApps = found;
     if (unknown.count) askForNames(unknown);
     os_log(OS_LOG_DEFAULT, "EncoreStore: %lu names of installed apps, %lu from their installation, %lu current ones", (unsigned long)found.count, (unsigned long)fromStore, (unsigned long)known);
+}
+
+// ---- apps that are not ready yet ----
+
+// The App Store is done with an app when it is installed. One for a newer iOS is patched after that, and would not open: the button's ring
+// is not full until encore-patch says that nothing is left to do ("settled", publish in patcher/main.mm). That names the copy, by its path: an
+// update has another one. The files of the app itself may be out of reach here.
+static NSString *const kLaunchState = @"/private/var/tmp/encore-launch.plist";
+static NSString *plainPath(NSString *path) { return [path hasPrefix:@"/private/"] ? [path substringFromIndex:8] : path; }
+
+typedef enum { Unknown, Ready, NotReady } Readiness;
+static Readiness readiness(NSString *identifier, NSString *__strong *copy) {         // main thread
+    static NSMutableDictionary<NSString *, NSDate *> *since;
+    if (!since) since = [NSMutableDictionary dictionary];
+    SEL find = sel_registerName("applicationProxyForIdentifier:");
+    Class proxies = objc_getClass("LSApplicationProxy");
+    if (![proxies respondsToSelector:find]) return Ready;
+    if (!identifier) return Unknown;
+    id app = ((id (*)(id, SEL, id))objc_msgSend)(proxies, find, identifier);
+    NSURL *url = [app respondsToSelector:@selector(bundleURL)] ? ((id (*)(id, SEL))objc_msgSend)(app, @selector(bundleURL)) : nil;
+    NSString *minimum = textOf(app, "minimumSystemVersion"), *path = [url isKindOfClass:NSURL.class] ? plainPath(url.path) : nil;
+    if (copy) *copy = path;
+    if (!path || !minimum) return Unknown;                              // iOS is not done with it
+    if (![path containsString:@"/containers/Bundle/Application/"]) return Ready;
+    NSDictionary *said = [NSDictionary dictionaryWithContentsOfFile:kLaunchState];
+    NSArray *settled = said[@"settled"], *waits = said[@"waits"];
+    if (![settled isKindOfClass:NSArray.class]) return Ready;           // an older encore-patch
+    for (id one in settled) if ([one isKindOfClass:NSString.class] && [plainPath(one) isEqual:path]) { [since removeObjectForKey:path]; return Ready; }
+    BOOL needs = minimum && ELVersionNumber(minimum) > ELHostVersion();
+    if (!needs && [waits isKindOfClass:NSArray.class]) for (id one in waits) needs |= [one isKindOfClass:NSString.class] && [plainPath(one) isEqual:path];
+    if (!needs) return Ready;
+    if (!since[path]) since[path] = NSDate.date;
+    return since[path].timeIntervalSinceNow > -900 ? NotReady : Ready;  // something is wrong then: do not hide the button for good
 }
 
 // ---- adam ID extraction ----
@@ -148,12 +183,21 @@ static BOOL fromDecryptDay(NSString *name) {
 @property (nonatomic, strong) UITapGestureRecognizer *tap;
 @property (nonatomic, strong) UILabel *overlay;
 @property (nonatomic, strong) UIImageView *cloud;
+@property (nonatomic) int phase;                                     // of the ring, see below
+@property (nonatomic) BOOL asked;                                    // its own circle turned at the last look: the download was asked for
+@property (nonatomic) double part, wanted;                           // how much of the ring is drawn, and how much it should be
+@property (nonatomic) NSTimeInterval since, read;
+@property (nonatomic, copy) NSString *ringName, *oldCopy;
+@property (nonatomic, strong) CALayer *ring;
+@property (nonatomic, strong) CAShapeLayer *arc;
+@property (nonatomic, copy) NSArray<CALayer *> *covered;
 @property (nonatomic, copy) NSString *openIdentifier;
 @property (nonatomic, copy) NSString *shown, *original, *name;       // the title written here, the App Store's own, and for which app
 @end
 
 @implementation EncoreStoreButton
 - (void)handleTap:(UITapGestureRecognizer *)recognizer {
+    if (self.phase) return;
     if (self.openIdentifier) {
         id workspace = ((id (*)(id, SEL))objc_msgSend)(objc_getClass("LSApplicationWorkspace"), sel_registerName("defaultWorkspace"));
         BOOL opened = ((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, sel_registerName("openApplicationWithBundleID:"), self.openIdentifier);
@@ -221,6 +265,7 @@ static UIImageView *cloudOf(UIView *button) {
     return nil;
 }
 
+static void takeTaps(EncoreStoreButton *state);
 static void show(EncoreStoreButton *state, NSString *text, UILabel *title, UIImageView *cloud) {
     UIView *button = state.button;
     if (title) {
@@ -244,6 +289,11 @@ static void show(EncoreStoreButton *state, NSString *text, UILabel *title, UIIma
         state.cloud = cloud;
         cloud.layer.mask = [CALayer layer];     // an empty mask: `hidden` is the App Store's, which changes it when the app's state changes
     }
+    takeTaps(state);
+}
+
+static void takeTaps(EncoreStoreButton *state) {
+    UIView *button = state.button;
     if (!state.tap) {
         state.tap = [[UITapGestureRecognizer alloc] initWithTarget:state action:@selector(handleTap:)];
         for (UIView *v = button; v; v = v.superview) {
@@ -256,6 +306,121 @@ static void show(EncoreStoreButton *state, NSString *text, UILabel *title, UIIma
     state.tap.enabled = YES;
 }
 
+// ---- the ring ----
+//
+// From the first byte until the app can be opened there is one ring, drawn here over the App Store's own: the download fills three quarters of it,
+// there it stays while encore-patch works, and when that is done it fills up and the button comes back.
+//
+// An OfferButton has two shapes. The first is the button's outline or the ring's track, the second is the part that is filled and hidden otherwise.
+// In the ring is a square to stop the download, in the same image view that has the cloud at other times.
+
+enum { RingNone, RingLoads, RingHolds, RingFills };
+static const double kDownloaded = 0.75;
+
+static CAShapeLayer *shapeOf(UIView *button, NSUInteger which) {
+    for (CALayer *layer in button.layer.sublayers) if ([layer isKindOfClass:CAShapeLayer.class] && which-- == 0) return (CAShapeLayer *)layer;
+    return nil;
+}
+static BOOL loads(UIView *button) { CAShapeLayer *part = shapeOf(button, 1); return part && !part.hidden && part.path; }
+
+static void endRing(EncoreStoreButton *state) {
+    if (!state.phase) return;
+    state.phase = RingNone;
+    [state.ring removeFromSuperlayer];
+    state.ring = nil; state.arc = nil;
+    for (CALayer *layer in state.covered) layer.mask = nil;
+    state.covered = nil;
+    state.tap.enabled = NO;
+}
+
+static void beginRing(EncoreStoreButton *state, NSString *name, int phase, double part) {
+    UIView *button = state.button;
+    NSMutableArray *covered = [NSMutableArray array];
+    for (CALayer *layer in button.layer.sublayers) { layer.mask = [CALayer layer]; [covered addObject:layer]; }      // empty masks, as above
+    state.covered = covered;
+    state.phase = phase; state.part = state.wanted = part;
+    state.ringName = name; state.since = CACurrentMediaTime(); state.read = 0;
+    // On its own page the app has the button at the left, and there the ring is where the button begins.
+    const CGRect bounds = button.bounds;
+    const BOOL left = button.window && [button convertPoint:CGPointMake(0, 0) toView:nil].x < button.window.bounds.size.width / 2;
+    UIColor *tint = button.tintColor ?: UIColor.systemBlueColor;
+    CALayer *ring = [CALayer layer];
+    ring.frame = CGRectMake(left ? 0 : (bounds.size.width - 28) / 2, (bounds.size.height - 28) / 2, 28, 28);
+    CGPathRef circle = [UIBezierPath bezierPathWithArcCenter:CGPointMake(14, 14) radius:13 startAngle:-M_PI_2 endAngle:1.5 * M_PI clockwise:YES].CGPath;
+    CAShapeLayer *track = [CAShapeLayer layer], *arc = [CAShapeLayer layer], *square = [CAShapeLayer layer];
+    for (CAShapeLayer *one in @[track, arc]) { one.path = circle; one.fillColor = nil; one.lineWidth = 2; }
+    track.strokeColor = [UIColor.systemGray5Color resolvedColorWithTraitCollection:button.traitCollection].CGColor;
+    arc.strokeColor = square.fillColor = [tint resolvedColorWithTraitCollection:button.traitCollection].CGColor;
+    arc.strokeEnd = part;
+    square.path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(9.75, 9.75, 8.5, 8.5) cornerRadius:1.5].CGPath;
+    for (CALayer *one in @[track, arc, square]) [ring addSublayer:one];
+    [button.layer addSublayer:ring];
+    state.ring = ring; state.arc = arc;
+}
+
+// Looks at the App Store's button and says what the ring should show. Called for each picture on the screen.
+static void stepRing(EncoreStoreButton *state, double seconds) {
+    UIView *button = state.button;
+    const NSTimeInterval now = CACurrentMediaTime();
+    NSString *name = state.ringName;
+    if (state.phase == RingLoads) {
+        if (loads(button)) state.wanted = kDownloaded * MIN(1, MAX(0, shapeOf(button, 1).strokeEnd));
+        else if (titleOf(button)) {             // over. A GET again: it was stopped
+            NSString *text = titleOf(button).text;
+            if ([text isEqualToString:@"GET"] || [text isEqualToString:@"获取"]) { endRing(state); [button setNeedsLayout]; return; }
+            state.phase = RingHolds; state.since = now;
+        } else if (cloudOf(button)) { endRing(state); [button setNeedsLayout]; return; }
+    }
+    if (state.phase == RingHolds) {
+        state.wanted = kDownloaded;
+        takeTaps(state);
+        if (now - state.read > 0.4) {
+            state.read = now;
+            if (!installedApps[name] || now - state.since < 1) readInstalledApps();
+            NSString *copy = nil;
+            Readiness ready = readiness(installedApps[name], &copy);
+            // iOS may not know the new copy for a moment.
+            if ((ready == Unknown || (ready == Ready && copy && [copy isEqual:state.oldCopy])) && now - state.since < 6) ready = NotReady;
+            if (ready != NotReady && state.part >= kDownloaded - 0.005) state.phase = RingFills;
+        }
+    }
+    if (state.phase == RingFills) {
+        state.wanted = 1;
+        if (state.part >= 0.999) { if (now - state.since > 0.15) { endRing(state); [button setNeedsLayout]; } return; }
+        state.since = now;
+    }
+    // Never back, and never faster than the eye follows.
+    const double left = state.wanted - state.part;
+    if (left <= 0) return;
+    state.part = MIN(state.wanted, state.part + MIN(1.1, MAX(0.12, left * 5)) * seconds);
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    state.arc.strokeEnd = state.part;
+    [CATransaction commit];
+}
+
+@interface EncoreStoreRings : NSObject
+@end
+@implementation EncoreStoreRings
+static CADisplayLink *pictures;
++ (void)run {
+    if (pictures) return;
+    pictures = [CADisplayLink displayLinkWithTarget:self selector:@selector(step:)];
+    [pictures addToRunLoop:NSRunLoop.mainRunLoop forMode:NSRunLoopCommonModes];
+}
++ (void)step:(CADisplayLink *)now {
+    BOOL any = NO;
+    for (UIView *button in buttons.allObjects) {
+        EncoreStoreButton *state = stateOf(button, NO);
+        if (!state.phase) continue;
+        if (!button.window && state.phase != RingLoads) { endRing(state); continue; }           // off the screen: begun anew when it is back
+        stepRing(state, MIN(0.1, now.duration));
+        any |= state.phase != RingNone;
+    }
+    if (!any) { [pictures invalidate]; pictures = nil; }
+}
+@end
+
 static void refresh(void) {
     readInstalledApps();                    // a name lookup that ends calls this again, with nothing left to ask for
     for (UIView *button in buttons.allObjects) [button setNeedsLayout];
@@ -264,10 +429,12 @@ static void refresh(void) {
 static IMP origLayout;
 static void hookedLayout(UIView *self, SEL _cmd) {
     [buttons addObject:self];
-    restore(stateOf(self, NO));
+    EncoreStoreButton *known = stateOf(self, NO);
+    if (!known.phase) restore(known);
     ((void (*)(id, SEL))origLayout)(self, _cmd);
     UILabel *title = titleOf(self);
-    UIImageView *cloud = title ? nil : cloudOf(self);
+    const BOOL loading = loads(self);
+    UIImageView *cloud = title || loading ? nil : cloudOf(self);
     NSString *text = title.text, *name = appNameNearButton(self);
     // Laid out again without a new title from the App Store: it still means what it said before it was replaced here.
     EncoreStoreButton *before = stateOf(self, NO);
@@ -280,6 +447,30 @@ static void hookedLayout(UIView *self, SEL _cmd) {
     if (!logged) logged = [NSMutableDictionary dictionary];
     NSString *line = [NSString stringWithFormat:@"store=%@ installed=%@", cloud ? @"cloud" : text, identifier];
     if (name && ![logged[name] isEqual:line]) { logged[name] = line; os_log(OS_LOG_DEFAULT, "EncoreStore: '%{public}@' %{public}@", name, line); }
+    if (known.phase) {
+        if (!name || [name isEqualToString:known.ringName]) return;
+        endRing(known);                         // used for another app now
+        restore(known);
+    }
+    if (name) {
+        const BOOL asked = !title && !cloud && !loading;            // its circle turns, there is no progress yet
+        const BOOL was = known.asked, mayPatch = access(kSpoofOff.fileSystemRepresentation, F_OK) || fromDecryptDay(name);
+        if (asked || was) stateOf(self, YES).asked = asked;
+        NSString *copy = nil;
+        const Readiness ready = readiness(identifier, &copy);
+        int phase = RingNone;
+        if (loading && mayPatch) phase = RingLoads;
+        else if (was && title && !download && !update) phase = RingHolds;                   // so small that there was no progress to see
+        else if (title && !download && !update && ready == NotReady) phase = RingHolds;     // the page was opened meanwhile
+        if (phase) {
+            EncoreStoreButton *state = stateOf(self, YES);
+            state.oldCopy = was || loading ? copy : nil;
+            beginRing(state, name, phase, phase == RingLoads || was ? 0 : kDownloaded);
+            [EncoreStoreRings run];
+            return;
+        }
+        if (asked) return;
+    }
     if (!download && !update) return;
 
     if (!identifier && !fromDecryptDay(name)) {         // the App Store's own business
@@ -344,6 +535,8 @@ static void begin(void) {
                                                     usingBlock:^(NSNotification *note) { refresh(); reloadUpdates(); }];
         Method lay = class_getInstanceMethod(offer, @selector(layoutSubviews));
         if (lay) origLayout = method_setImplementation(lay, (IMP)hookedLayout);
+        static int changes;                     // encore-patch began or finished with an app
+        notify_register_dispatch("dev.px86.encore-lite.waiting", &changes, dispatch_get_main_queue(), ^(int token) { refresh(); });
         os_log(OS_LOG_DEFAULT, "EncoreStore: loaded (decrypt.day=%d, spoofOff=%d)", (int)ELDecryptDayOn(), (int)(access(kSpoofOff.fileSystemRepresentation, F_OK) == 0));
         refresh();                              // buttons that were laid out before
         reloadUpdates();

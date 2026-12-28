@@ -14,3 +14,9 @@ extension CSSearchableIndex {
         throw CocoaError(.featureUnsupported)
     }
 }
+
+extension CSSearchableItemAttributeSet {
+    // Nothing on this system looks for the entity behind an item.
+    @_silgen_name("$sSo28CSSearchableItemAttributeSetC10AppIntentsE09associateE6Entity_8priorityyx_SitAC07IndexedH0RzlF")
+    public func encoreAssociate<T: IndexedEntity>(_ entity: T, priority: Int) {}
+}
