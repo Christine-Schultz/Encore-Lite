@@ -23,33 +23,28 @@ public struct SafeAreaPaddingModifier: ViewModifier {
     }
 }
 
-private final class EncoreContentMarginsCache: @unchecked Sendable {
-    static let shared = EncoreContentMarginsCache()
-    private let lock = NSLock()
-    private var entries: [ObjectIdentifier: Bool] = [:]
-
-    func shouldSuppress(_ type: Any.Type) -> Bool {
-        let key = ObjectIdentifier(type)
-        lock.lock()
-        if let cached = entries[key] {
-            lock.unlock()
-            return cached
-        }
-        lock.unlock()
-        let name = String(reflecting: type)
-        // "_FrameLayout" intentionally does not match "_FlexFrameLayout".
-        let suppress = name.contains("_FrameLayout") || name.contains("_ScaleEffect") || name.contains("_MaskEffect")
-        lock.lock()
-        entries[key] = suppress
-        lock.unlock()
-        return suppress
-    }
+/// A view with a modifier around it, and which one.
+private protocol EncoreModified {
+    static var inner: Any.Type { get }
+    static var modifier: Any.Type { get }
+}
+extension ModifiedContent: EncoreModified {
+    fileprivate static var inner: Any.Type { Content.self }
+    fileprivate static var modifier: Any.Type { Modifier.self }
 }
 
-/// Applying `_safeAreaInsets` outside a fixed `_FrameLayout`, `_ScaleEffect`, or `_MaskEffect`
-/// inflates the view's outer layout frame on iOS 16 instead of insetting an inner ScrollView.
+/// Whether contentMargins is applied outside of a fixed frame, a scale effect or a mask (issue 95). `_safeAreaInsets` does not reach the scroll
+/// view in there: it makes the frame larger and moves everything. Only the modifiers around the view are looked at. The name of
+/// the whole type has those of everything in the scroll view too, and hardly any list is without a fixed frame somewhere.
 func encoreShouldSuppressContentMargins(_ type: Any.Type) -> Bool {
-    EncoreContentMarginsCache.shared.shouldSuppress(type)
+    var type = type
+    while let view = type as? EncoreModified.Type {
+        // "_FrameLayout" is not part of "_FlexFrameLayout".
+        let name = String(describing: view.modifier)
+        if name.hasPrefix("_FrameLayout") || name.hasPrefix("_ScaleEffect") || name.hasPrefix("_MaskEffect") { return true }
+        type = view.inner
+    }
+    return false
 }
 
 // iOS 16 uses NavigationBarItem.TitleDisplayMode for the inline title.
