@@ -445,6 +445,25 @@ On the device, test20 showed the Menu bottom bar normally across repeated
 opens, so the earlier disappearance was transient or timing-sensitive and no
 shared shim change was made for it. The test20 package SHA-256 is
 `42998abf32cc1bb23f58fe3d589e084f699c49f617efb00af0db03f7d5357049`.
+The first iOS 17/18 API porting pass (WP0 and WP2) reconnects the shared
+type-name decoder to the iOS 15 library, enables `JobPriority` (reading the
+flags byte at offset 8 in the executor job), and enables `EncoreNewer`,
+`EncoreSyncEngine`, Accelerate's `$NEWLAPACK` aliases and the `MemoryResource`
+shim against the iOS 15.6 declarations. CloudKit Swift overlay symbols are
+routed to `libswiftCloudKit.dylib` on iOS 15. The iOS 15.6 library now exports
+20,523 symbols (up from 18,389) with SHA-256
+`8940b65781246579be0fdda8cf5032e8013c73f92b2a04fc3c2d028d6de889d9`;
+`check_lite_ios15.py` reports zero missing mandatory imports and minos 15.6.
+The ordinary iOS 16 build also succeeds (SHA-256
+`d9bd74d41d2b298ec8e0e7122649365cda1de40a2cee0e9d1d12ef23562d9739`,
+21,002 exports). 886 symbols of the iOS 16 library are still missing from the
+iOS 15 build, mostly `AppIntents`, `Charts`, `EncoreIntents`, `SwiftUI` and
+`CoreTransferable` APIs whose frameworks are absent on iOS 15.6. No device
+validation of the new APIs has been performed yet; the next steps are the
+remaining single-symbol iOS 17/18 shims and the iOS 15.6 companion Swift
+libraries (`libswiftSynchronization`, `libswiftObservation`,
+`libswift_errno`, `libswift_stdio`, `libswift_signal`).
+
 Later enable and verify the remaining shared package features for 15.6
 (control app, export, widgets, App Store installer hooks and decryption), and
 run the full unified package build where the iOS 17 reference inputs are

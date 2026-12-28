@@ -174,9 +174,12 @@ def compile_objects(work, modern=False, ios15=False):
                '-I', rt / 'stdlib/public/runtime', '-I', rt / 'stdlib/include', '-DSWIFT_RUNTIME_STDLIB_INTERNAL',
                '-DSWIFT_TARGET_LIBRARY_NAME=swiftRuntimeCore', '-D__SWIFT_CURRENT_DYLIB=swiftCore', '-DNDEBUG',
                '-fvisibility=hidden', '-ffile-prefix-map=%s/=' % ROOT, '-c']     # the demangler's messages name its files
-        # The type-name decoder of EncoreModern16 (see build_proto.py), behind frameworks/AppIntentsLookup.c here.
-        private = ['-DSWIFT_INLINE_NAMESPACE=__encore', '-fvisibility-inlines-hidden',
-                   '-Dencore_resolve_type_name=encore_decode_type_name']
+        # The type-name decoder of EncoreModern16 (see build_proto.py). iOS 16 goes through
+        # frameworks/AppIntentsLookup.c; iOS 15 has no AppIntents framework, so export the
+        # decoder under the hook's own name directly and let it override compat.c's weak stub.
+        private = ['-DSWIFT_INLINE_NAMESPACE=__encore', '-fvisibility-inlines-hidden']
+        if not ios15:
+            private.append('-Dencore_resolve_type_name=encore_decode_type_name')
         if os.environ.get('ENCORE_CHECK_CONFORMANCES'):     # a test build, linked with something that writes differences down
             private.append('-DENCORE_CHECK_CONFORMANCES')
         support, demangling = rt / 'stdlib/public/LLVMSupport', rt / 'lib/Demangling'
@@ -190,7 +193,8 @@ def compile_objects(work, modern=False, ios15=False):
                     *(pool.submit(run, [*cxx, *private, source, '-o', part]) for source, part in zip(decoder, parts))]
             for job in jobs:
                 job.result()
-        run(['ld', '-r', '-arch', 'arm64', '-exported_symbol', '_encore_decode_type_name', '-exported_symbol', '_encore_opaque_argument',
+        decoder_symbol = '_encore_resolve_type_name' if ios15 else '_encore_decode_type_name'
+        run(['ld', '-r', '-arch', 'arm64', '-exported_symbol', decoder_symbol, '-exported_symbol', '_encore_opaque_argument',
              *parts, '-o', 'TypeNameDecoder.o'])
         objects += [work / 'VariadicGenerics.o', work / 'ClassNames.o', work / 'TypeNameDecoder.o']
         # RangeSet (iOS 18): Apple's sources with build_proto.py's one patch, as EncoreModern16 has them.
@@ -306,8 +310,7 @@ def compile_objects(work, modern=False, ios15=False):
         c('runtime/SmallEntries.s', clang + desk, False)
         c('runtime/TaskEntries.c', cdesk, False)
         sw('EncoreAsyncNext', ['runtime/AsyncNext.swift'], 'AsyncNext.o', None, desk, extra=checks_off)
-        concurrency_sources = ['runtime/ConcurrencyMore.swift'] + ([] if ios15 else ['runtime/JobPriority.swift'])
-        sw('EncoreConcurrencyMore', concurrency_sources, 'ConcurrencyMore.o', 'Swift', desk,
+        sw('EncoreConcurrencyMore', ['runtime/ConcurrencyMore.swift', 'runtime/JobPriority.swift'], 'ConcurrencyMore.o', 'Swift', desk,
            extra=checks_off + ['-Xfrontend', '-enable-builtin-module'])
         def numbers():
             sources = [SRC / 'runtime/Int128' / n for n in ('Int128.swift', 'UInt128.swift', 'Support.swift')]
@@ -378,10 +381,10 @@ def compile_objects(work, modern=False, ios15=False):
         c('../older16/MusicError.s', clang + desk, False)
 
     # ---- iOS 17 to 18.4: single functions, also part of the package's EncoreGaps (tweak/helpers) -------------------
-    if not modern and not ios15:
+    if not modern:
         sw('EncoreNewer', ['../newer/Functions.swift'], 'newer.o', extra=checks_off + noauto)
         sw('EncoreSyncEngine', ['../newer/SyncEngine.swift'], 'SyncEngine.o', 'CloudKit', extra=checks_off + noauto)
-        (work / 'lapack.s').write_text(''.join('.globl "%s"\n"%s" = "%s"\n' % (new, new, old) for new, old in newer_lapack(sdk)))
+        (work / 'lapack.s').write_text(''.join('.globl "%s"\n"%s" = "%s"\n' % (new, new, old) for new, old in newer_lapack(sdk, ios15)))
         run(clang + desk + ['-c', 'lapack.s', '-o', 'lapack.o'])
         objects.append(work / 'lapack.o')
         compiled(['clang++', '-std=c++17', '-isysroot', sdk, '-target', 'arm64-apple-macosx14.0', '-mcpu=apple-a9', '-O2', '-D_LIBCPP_DISABLE_AVAILABILITY',
@@ -417,13 +420,15 @@ def compile_objects(work, modern=False, ios15=False):
         c('frameworks/AppIntentsResolvers.s')
     if not modern:      # EncoreModern16 links the fuller type-name lookup (swiftrt/proto/lookup.cpp)
         if ios15:
-            stub_frameworks = ('MapKit', '_MapKit_SwiftUI', 'AuthenticationServices')
+            stub_frameworks = ('MapKit', '_MapKit_SwiftUI', 'AuthenticationServices', 'Accelerate', 'HealthKit', 'libswiftCoreML.dylib')
+            declaration_folder = Path(os.environ.get('ENCORE_IOS15_TBDS', str(ROOT / 'build/ios15/19G71/tbds')))
         else:
             c('frameworks/AppIntentsLookup.c')
             stub_frameworks = ('MapKit', '_MapKit_SwiftUI', 'Charts', 'AuthenticationServices', 'Accelerate', '_PhotosUI_SwiftUI', 'HealthKit', 'libswiftCoreML.dylib')
+            declaration_folder = ROOT / 'build/sdk131/ios16_tbds'
         for framework in stub_frameworks:
             stub = work / (framework + '.tbd')
-            text = (ROOT / 'build/sdk131/ios16_tbds' / (framework + '.tbd')).read_text()
+            text = (declaration_folder / (framework + '.tbd')).read_text()
             if not text.startswith('---'):      # an overlay: only a list of names
                 text = ("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios ]\ninstall-name: '/usr/lib/swift/%s'\n"
                         "exports:\n  - targets: [ arm64-ios ]\n    symbols: [ %s ]\n...\n" % (
@@ -443,15 +448,16 @@ def compile_objects(work, modern=False, ios15=False):
     return objects
 
 
-def newer_lapack(sdk):
-    """Accelerate's BLAS and LAPACK have a second set of names since iOS 16.4, with $NEWLAPACK at the end: (new name, iOS 16's name).
+def newer_lapack(sdk, ios15=False):
+    """Accelerate's BLAS and LAPACK have a second set of names since iOS 16.4, with $NEWLAPACK at the end: (new name, older name).
 
     Same arguments, but the old functions called the Fortran way return a double where the new ones return a float: those are left out."""
     folder = Path(str(sdk)) / 'System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A'
     names = {n for tbd in folder.glob('*.tbd') for n in re.findall(r"(_\w+)\$NEWLAPACK(?![\w$])", tbd.read_text())}
     headers = ''.join((folder / 'Headers' / h).read_text() for h in ('lapack.h', 'blas_new.h'))
     floats = {'_' + n for n in re.findall(r'^float\s+(\w+)_\(', headers, re.MULTILINE)}
-    old = set(re.findall(r'[A-Za-z0-9_$.]+', (ROOT / 'build/sdk131/ios16_tbds/Accelerate.tbd').read_text()))
+    declarations = Path(os.environ.get('ENCORE_IOS15_TBDS', str(ROOT / 'build/ios15/19G71/tbds'))) if ios15 else ROOT / 'build/sdk131/ios16_tbds'
+    old = set(re.findall(r'[A-Za-z0-9_$.]+', (declarations / 'Accelerate.tbd').read_text()))
     if len(names) < 1000 or len(floats) < 50:
         raise ValueError('Accelerate has changed: %d names, %d of them return a float' % (len(names), len(floats)))
     return [(n + '$NEWLAPACK', n if n.startswith('_cblas_') else n + '_') for n in sorted(names - floats)

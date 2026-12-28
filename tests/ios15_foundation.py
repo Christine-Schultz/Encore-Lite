@@ -34,13 +34,18 @@ class FoundationRoutingTests(unittest.TestCase):
                  ['_cf_old'])
             stub(old / 'libswiftCoreGraphics.dylib.tbd', '/usr/lib/swift/libswiftCoreGraphics.dylib',
                  ['_cg_old', '_cg_moved'])
+            stub(old / 'CloudKit.tbd', '/System/Library/Frameworks/CloudKit.framework/CloudKit', ['_ck_old'])
+            stub(old / 'libswiftCloudKit.dylib.tbd', '/usr/lib/swift/libswiftCloudKit.dylib', ['_ck_moved'])
             stub(new / 'Foundation.tbd', '/System/Library/Frameworks/Foundation.framework/Foundation',
                  ['_old', '_moved', '_newonly', '_objc_retain', '_objc_release_x1'])
             stub(new / 'CoreData.tbd', '/System/Library/Frameworks/CoreData.framework/CoreData',
                  ['_cd_old', '_cd_moved', '_objc_retain'])
+            stub(new / 'CloudKit.tbd', '/System/Library/Frameworks/CloudKit.framework/CloudKit',
+                 ['_ck_old', '_ck_moved', '_ck_new', '_objc_retain'])
             result = ios15_foundation.prepare_link_stubs(work, old, new)
             self.assertEqual(result['routed'], {'_swiftonly'})
             self.assertEqual(result['routed_coredata'], {'_cd_moved'})
+            self.assertEqual(result['routed_cloudkit'], {'_ck_moved'})
             self.assertEqual(result['moved_coregraphics'], {'_cg_old', '_cg_moved'})
             foundation = (result['frameworks'] / 'Foundation.framework/Foundation.tbd').read_text()
             self.assertIn("'_moved'", foundation)
@@ -59,6 +64,12 @@ class FoundationRoutingTests(unittest.TestCase):
             self.assertIn('/usr/lib/swift/libswiftFoundation.dylib', overlay)
             self.assertIn('/usr/lib/swift/libswiftCoreData.dylib',
                           (result['coredata_overlay']).read_text())
+            self.assertIn('/usr/lib/swift/libswiftCloudKit.dylib',
+                          (result['cloudkit_overlay']).read_text())
+            self.assertIn('_ck_moved', (result['cloudkit_overlay']).read_text())
+            cloudkit = (result['frameworks'] / 'CloudKit.framework/CloudKit.tbd').read_text()
+            self.assertIn("'_ck_old'", cloudkit)
+            self.assertNotIn("'_ck_moved'", cloudkit)
             self.assertIn('/usr/lib/libicucore.A.dylib', (result['libraries'][-1]).read_text())
             icu = [p for p in result['libraries'] if p.name == 'libicucore.A.dylib.tbd'][0].read_text()
             self.assertIn("'_uloc_addLikelySubtags'", icu)

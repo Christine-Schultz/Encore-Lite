@@ -13,6 +13,8 @@ COREDATA = '/System/Library/Frameworks/CoreData.framework/CoreData'
 COREDATA_OVERLAY = '/usr/lib/swift/libswiftCoreData.dylib'
 CORE_FOUNDATION_OVERLAY = '/usr/lib/swift/libswiftCoreFoundation.dylib'
 CORE_GRAPHICS_OVERLAY = '/usr/lib/swift/libswiftCoreGraphics.dylib'
+CLOUDKIT = '/System/Library/Frameworks/CloudKit.framework/CloudKit'
+CLOUDKIT_OVERLAY = '/usr/lib/swift/libswiftCloudKit.dylib'
 ICU = '/usr/lib/libicucore.A.dylib'
 ICU_SYMBOLS = {'_uloc_addLikelySubtags', '_uloc_minimizeSubtags', '_uloc_toLanguageTag'}
 
@@ -67,6 +69,9 @@ def prepare_link_stubs(work, ios15_tbds, ios16_tbds):
     routed_coredata = _route_framework(
         ios15, ios16, link, 'CoreData', 'libswiftCoreData.dylib.tbd', COREDATA_OVERLAY,
         {'CoreData.tbd', 'libswiftCoreData.dylib.tbd'}, libraries)
+    routed_cloudkit = _route_framework(
+        ios15, ios16, link, 'CloudKit', 'libswiftCloudKit.dylib.tbd', CLOUDKIT_OVERLAY,
+        {'CloudKit.tbd', 'libswiftCloudKit.dylib.tbd'}, libraries)
     # CGFloat moved from libswiftCoreGraphics into libswiftCoreFoundation.
     old_cf = read_symbols(ios15 / 'libswiftCoreFoundation.dylib.tbd') \
         if (ios15 / 'libswiftCoreFoundation.dylib.tbd').is_file() else set()
@@ -82,5 +87,6 @@ def prepare_link_stubs(work, ios15_tbds, ios16_tbds):
     libraries.append(icu)
     return {'frameworks': link, 'overlay': link / 'libswiftFoundation.dylib.tbd',
             'coredata_overlay': link / 'libswiftCoreData.dylib.tbd',
-            'routed': routed, 'routed_coredata': routed_coredata,
+            'cloudkit_overlay': link / 'libswiftCloudKit.dylib.tbd',
+            'routed': routed, 'routed_coredata': routed_coredata, 'routed_cloudkit': routed_cloudkit,
             'moved_coregraphics': moved_cg, 'libraries': libraries}
