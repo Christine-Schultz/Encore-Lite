@@ -16,7 +16,8 @@ CORE_GRAPHICS_OVERLAY = '/usr/lib/swift/libswiftCoreGraphics.dylib'
 CLOUDKIT = '/System/Library/Frameworks/CloudKit.framework/CloudKit'
 CLOUDKIT_OVERLAY = '/usr/lib/swift/libswiftCloudKit.dylib'
 ICU = '/usr/lib/libicucore.A.dylib'
-ICU_SYMBOLS = {'_uloc_addLikelySubtags', '_uloc_minimizeSubtags', '_uloc_toLanguageTag'}
+ICU_SYMBOLS = {'_uloc_addLikelySubtags', '_uloc_getISO3Country', '_uloc_minimizeSubtags', '_uloc_toLanguageTag',
+               '_ucurr_forLocale'}
 
 
 def read_symbols(path):

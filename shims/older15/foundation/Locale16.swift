@@ -242,9 +242,18 @@ extension Locale {
     }
 
     public var currency: Locale.EncoreFoundationSeam::Currency? {
-        guard let range = identifier.range(of: "@currency=") else { return nil }
-        let code = identifier[range.upperBound...].prefix { $0 != ";" && $0 != "@" }
-        return code.isEmpty ? nil : Locale.EncoreFoundationSeam::Currency(String(code))
+        if let range = identifier.range(of: "@currency=") {
+            let code = identifier[range.upperBound...].prefix { $0 != ";" && $0 != "@" }
+            return code.isEmpty ? nil : Locale.EncoreFoundationSeam::Currency(String(code))
+        }
+        guard let region = region?.identifier, !region.isEmpty else { return nil }
+        var status: Int32 = 0
+        var buffer = [UInt16](repeating: 0, count: 16)
+        let length = "en_" + region
+        let written = length.withCString { encore_ucurr_forLocale($0, &buffer, Int32(buffer.count), &status) }
+        guard status <= 0, written >= 3, written <= Int32(buffer.count) else { return nil }
+        let code = String(decoding: buffer.prefix(Int(written)), as: UTF16.self)
+        return code.isEmpty ? nil : Locale.EncoreFoundationSeam::Currency(code)
     }
 
     public var measurementSystem: Locale.EncoreFoundationSeam::MeasurementSystem {
@@ -376,6 +385,12 @@ private func encore_uloc_minimizeSubtags(
 private func encore_uloc_toLanguageTag(
     _ localeID: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<CChar>,
     _ capacity: Int32, _ strict: Int8, _ status: UnsafeMutablePointer<Int32>
+) -> Int32
+
+@_silgen_name("ucurr_forLocale")
+private func encore_ucurr_forLocale(
+    _ localeID: UnsafePointer<CChar>, _ out: UnsafeMutablePointer<UInt16>,
+    _ capacity: Int32, _ status: UnsafeMutablePointer<Int32>
 ) -> Int32
 
 private func _encoreICUTransform(

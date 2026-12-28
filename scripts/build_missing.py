@@ -296,7 +296,7 @@ def compile_objects(work, modern=False, ios15=False):
                  ('WebKitProxies', 'WebKit'), ('Accessibility', 'Accessibility'), ('PassKitLater', 'PassKit'), ('ToolPicker', 'PencilKit'),
                  ('FileTypes', 'UniformTypeIdentifiers'), ('ShazamKit', 'ShazamKit'), ('Contacts', 'Contacts'), ('HealthAccess', 'HealthKitUI')]
         if ios15:
-            names = [e for e in names if e[0] not in ('CoreTransferable', 'HealthAccess')]
+            names = [e for e in names if e[0] != 'CoreTransferable']
         for name, abi in names:
             sw('Encore' + name, ['small/%s.swift' % name], 'small-%s.o' % name, abi, extra=checks_off + noauto + overlay_off)
         sw('EncoreDirections', ['small/Directions.swift'], 'small-Directions.o', 'SwiftUI', desk)
@@ -331,10 +331,9 @@ def compile_objects(work, modern=False, ios15=False):
         c('swiftui/Symbols.s', clang + desk, False, name='swiftui-symbols.o')
         c('swiftui/Styles.s', clang + desk, False, name='swiftui-styles.o')
         c('swiftui/WitnessTables.c')
-        if not ios15:
-            c('swiftui/Popover.c')
-            c('swiftui/Popover.s', clang + desk, False, name='popover-types.o')
-        else:
+        c('swiftui/Popover.c')
+        c('swiftui/Popover.s', clang + desk, False, name='popover-types.o')
+        if ios15:
             # Clients call the owned (unqualified) MeshGradient initializer; the iOS 15 shim borrows colorSpace.
             (work / 'swiftui-mesh-alias.s').write_text(
                 '.globl _$s7SwiftUI12MeshGradientV5width6height9locations6colors10background13smoothsColors10colorSpaceACSi_SiAC9LocationsOAC0K0OAA5ColorVSbAA0D0V0oM0VtcfC\n'

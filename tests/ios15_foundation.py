@@ -73,6 +73,8 @@ class FoundationRoutingTests(unittest.TestCase):
             self.assertIn('/usr/lib/libicucore.A.dylib', (result['libraries'][-1]).read_text())
             icu = [p for p in result['libraries'] if p.name == 'libicucore.A.dylib.tbd'][0].read_text()
             self.assertIn("'_uloc_addLikelySubtags'", icu)
+            self.assertIn("'_uloc_getISO3Country'", icu)
+            self.assertIn("'_ucurr_forLocale'", icu)
             self.assertIn("'_uloc_minimizeSubtags'", icu)
             self.assertIn("'_uloc_toLanguageTag'", icu)
 
