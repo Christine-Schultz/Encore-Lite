@@ -208,9 +208,10 @@ def defined_names(path):        # also those that only are another name of somet
 
 def enumerated(run, objects):         # compat/Enumerated26.swift
     # The SDK has these conformances itself, which leaves no room for others: they are taken out of a copy of its interface.
+    # Swift 6.4 writes Swift::EnumeratedSequence there, and Swift.EnumeratedSequence before.
     plain = REF.parent / 'swift-plain'; home = plain / 'Swift.swiftmodule'; home.mkdir(parents=True, exist_ok=True)
     source = Path(mac_sdk.SDK) / 'usr/lib/swift/Swift.swiftmodule/arm64e-apple-ios-macabi.swiftinterface'
-    text, times = re.subn(r'(?m)^extension Swift\.EnumeratedSequence(?: : Swift\.(?:Bidirectional|RandomAccess)?Collection|\.Index)\b[^\n]*\{(?:\n(?!\}).*)*\n\}$', '', source.read_text())
+    text, times = re.subn(r'(?m)^extension Swift(?:\.|::)EnumeratedSequence(?: : Swift(?:\.|::)(?:Bidirectional|RandomAccess)?Collection|\.(?:Swift::)?Index)\b[^\n]*\{(?:\n(?!\}).*)*\n\}$', '', source.read_text())
     if times < 4: return 'Enumerated26', 1, 'error: the SDK has no enumerated collections'
     if not (home / source.name).exists() or (home / source.name).read_text() != text: (home / source.name).write_text(text)
     objects['Enumerated26'] = OUT / 'Enumerated26.o'

@@ -170,7 +170,8 @@ static bool in_introspect(uintptr_t address) {
 }
 
 #ifndef ENCORE_MODERN
-extern const char expandedSectionCreate __asm__("_$s7EncoreX7SectionV6create10isExpanded7content6header6footerACyxq_q0_GAA7BindingVySbGSg_q_xq0_tFZ");
+#define CREATE "6create10isExpanded7content6header6footerACyxq_q0_GAA7BindingVySbGSg_q_xq0_tFZ"
+extern const char newestCreate __asm__("_$s7SwiftUI7SectionV" CREATE), expandedCreate __asm__("_$s7EncoreX7SectionV" CREATE), expandedType __asm__("_$s7EncoreX7SectionVMa");
 // Whether `address` is in SwiftUI's own code for making a Section, which newer SDKs compile into the app: with iOS 26's function, or with the
 // four fields of iOS 17, or with the three before. Unoptimized code asks for the version although the app needs iOS 18. WeakAvailability.c
 // has given this program the Section with four fields, so three do not fit, and Chrome ended as its menu opened (issues 83, 131 and 141).
@@ -179,16 +180,21 @@ static bool in_section(uintptr_t address) {
     image_ranges r;
     if ((address & 3) || !ranges_of(address, &r)) return false;
     const uint32_t *first = (const uint32_t *)r.code, *last = (const uint32_t *)r.codeEnd, *at = (const uint32_t *)address, *from = at;
+    bool creates = false, expanded = false;
     while (from > first && at - from < FAR && !(begins(*from) && leaves(from[-1]))) from--;
     for (const uint32_t *p = from; p < last && p - at < FAR && !(p > at && begins(*p) && leaves(p[-1])); p++) {
         if (!calls(*p)) continue;
         const uint32_t *stub = called(p);
         if (!in_text(&r, (uintptr_t)stub) || (stub[0] & 0x9F00001F) != 0x90000010 || (stub[1] & 0xFFC003FF) != 0xF9400210) continue;
         const uintptr_t slot = page_of(stub[0], (uintptr_t)stub) + ((stub[1] >> 10 & 0xFFF) << 3);
-        if (in_data(&r, slot, 8) && *(const void *const *)slot == &expandedSectionCreate) return true;
+        if (!in_data(&r, slot, 8)) continue;
+        const void *function = *(const void *const *)slot;
+        creates |= function == &newestCreate || function == &expandedCreate;
+        expanded |= function == &expandedType;
     }
-    return false;
+    return creates && expanded;
 }
+#undef CREATE
 #else
 static bool in_section(uintptr_t address) { (void)address; return false; }
 #endif

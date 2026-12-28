@@ -239,7 +239,8 @@ static int run(NSArray<NSString *> *args, NSString *stdoutPath = nil, NSString *
     if (stdinPath) posix_spawn_file_actions_addopen(&actions, 0, stdinPath.fileSystemRepresentation, O_RDONLY, 0);
     pid_t pid; int e, status = 0;
     {
-        std::lock_guard<std::mutex> lock(sChildLock); waitForTheEnd();
+        std::unique_lock<std::mutex> lock(sChildLock);
+        if (sStop == Stopping) { lock.unlock(); waitForTheEnd(); }          // not with the lock: watchForStop needs it before it ends this process
         e = posix_spawn(&pid, argv[0], &actions, nullptr, argv.data(), environ);
         if (!e) { sChild = pid; sChildDecrypts = [args[0] isEqual:kHelper]; }
     }
