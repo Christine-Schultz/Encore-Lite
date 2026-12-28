@@ -22,6 +22,7 @@
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
+#import <Security/Security.h>
 #include <TargetConditionals.h>
 #include <copyfile.h>
 #include <dlfcn.h>
@@ -104,6 +105,11 @@ static NSString *forSystem(NSString *path) {
 }
 static NSString *const kData = forSystem(@"/usr/share/encore-lite");                // catalog.tsv, forced.txt, split-overlays.txt
 static NSString *const kHelper = jailbreakPath(@"/usr/libexec/encore-lite/decrypt");
+// v5 (iOS 26/27) decryptor: the encore-decrypt wrapper around hermes. hermes itself is
+// fetched on demand (not bundled) and cached beside it.
+static NSString *const kDecryptV5 = jailbreakPath(@"/usr/libexec/encore-lite/encore-decrypt");
+static NSString *const kHermesBin = jailbreakPath(@"/usr/libexec/encore-lite/hermes");
+static const char *const kHermesURL = "https://repo.px86.dev/encore-lite/hermes-arm64";
 static NSString *const kDecryptLog = jailbreakPath(@"/var/log/encore-decrypt.log");
 #if TARGET_OS_OSX
 static NSString *const kSigner = @"/opt/homebrew/bin/ldid";                // tests
@@ -1012,6 +1018,49 @@ static NSArray<NSString *> *storeLibraries(const App &a, NSSet<NSString *> *chan
     return out;
 }
 
+// --------------------------------------------------------------------------- v5 FairPlay decrypt (hermes)
+
+static id encoreFindKey(id obj, NSString *key) {
+    if ([obj isKindOfClass:NSDictionary.class]) {
+        if (id v = ((NSDictionary *)obj)[key]) return v;
+        for (id k in (NSDictionary *)obj) if (id r = encoreFindKey(((NSDictionary *)obj)[k], key)) return r;
+    } else if ([obj isKindOfClass:NSArray.class]) {
+        for (id e in (NSArray *)obj) if (id r = encoreFindKey(e, key)) return r;
+    }
+    return nil;
+}
+
+// The device's signed-in StoreServices session, reused so hermes needs no login or 2FA.
+static NSString *storeToken(void) {
+    NSDictionary *query = @{(id)kSecClass: (id)kSecClassGenericPassword, (id)kSecAttrService: @"com.apple.itunesstored.token",
+                            (id)kSecReturnData: @YES, (id)kSecMatchLimit: (id)kSecMatchLimitOne};
+    CFTypeRef result = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)query, &result) != errSecSuccess || !result) return nil;
+    NSData *data = (__bridge_transfer NSData *)result;
+    return data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
+}
+static NSDictionary *storePrefs(void) { return [NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.apple.itunesstored.plist"]; }
+static NSString *storeDSID(void) { id v = encoreFindKey(storePrefs(), @"aid"); return [v isKindOfClass:NSNumber.class] ? [v stringValue] : ([v isKindOfClass:NSString.class] ? v : nil); }
+static NSString *storeStorefront(void) {
+    NSDictionary *p = storePrefs();
+    id v = p[@"AccountsNotificationPlugin.ActiveStorefrontIdentifier"] ?: encoreFindKey(p, @"ActiveStorefrontIdentifier");
+    return [v isKindOfClass:NSString.class] ? v : nil;
+}
+
+// Decrypt a v5 (iOS 26/27) app on-device with hermes, into `work` (producing work/<app>).
+static int decryptV5(const App &a, NSString *work, NSString *log) {
+    NSString *token = storeToken(), *dsid = storeDSID(), *storefront = storeStorefront();
+    if (!token.length || !dsid.length || !storefront.length) { say(@"  no StoreServices session on the device"); return 90; }
+    setenv("HERMES_TOKEN", token.UTF8String, 1);
+    setenv("HERMES_DSID", dsid.UTF8String, 1);
+    setenv("HERMES_STOREFRONT", storefront.UTF8String, 1);
+    setenv("HERMES_BIN", kHermesBin.UTF8String, 1);
+    setenv("HERMES_URL", kHermesURL, 1);
+    int status = run(@[kDecryptV5, a.path, work], log);
+    unsetenv("HERMES_TOKEN"); unsetenv("HERMES_DSID"); unsetenv("HERMES_STOREFRONT");
+    return status;
+}
+
 // `settle`: accept libraries that could not be decrypted. The app may not need them at launch.
 static bool outdated(const App &a, NSDictionary *record);
 static void patchApp(const App &a, bool settle = false) {
@@ -1023,8 +1072,11 @@ static void patchApp(const App &a, bool settle = false) {
     }
     const bool signOnly = !a.needsNewer;
     if (signOnly && !a.decrypted) fail(@"%@ supports %@ already", a.name, ELSystemName());
-    // One from decrypt.day has nothing to decrypt: it is rewritten like the others.
-    if (a.major >= 26 && !a.decrypted) fail(@"%@ needs iOS %@: %@ cannot open its encryption", a.name, a.minimum, ELSystemName());
+    // decrypt.day apps arrive already decrypted; v5 (iOS 26/27) apps are decrypted here by
+    // hermes; older ones by the kHelper. `decrypted` becomes true once the app's programs
+    // are in the clear, however that happened, so they are all signed again below.
+    bool decrypted = a.decrypted;
+    const bool v5 = a.major >= 26 && !a.decrypted;
     switch (conditionOf(a)) {
     case Patched: {
         NSDictionary *record = recordOf(a.identifier);
@@ -1056,6 +1108,12 @@ static void patchApp(const App &a, bool settle = false) {
         stopApp(a);                         // a running copy would be reused instead of launched
         if (a.decrypted) {
             if (copyfile(a.path.fileSystemRepresentation, copy.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE)) fail(@"cannot copy the app: %s", strerror(errno));
+        } else if (v5) {
+            working.setStep(@"Decrypting");
+            say(@"  decrypting (iOS %d FairPlay)", a.major);
+            int status = decryptV5(a, work, log);
+            if (status || encore_is_encrypted(readFile([copy stringByAppendingPathComponent:a.executable]))) fail(@"decryption failed (%d)", status);
+            decrypted = true;   // hermes decrypted every program; sign them all, like a decrypt.day app
         } else {
             working.setStep(@"Decrypting");
             say(@"  decrypting");
@@ -1065,7 +1123,7 @@ static void patchApp(const App &a, bool settle = false) {
 
         working.setStep(@"Checking");
         // What gets signed again is one program: keep only the part of a universal library that apps load.
-        if (kEmbeds || a.decrypted) for (NSString *rel in filesBelow(copy)) @autoreleasepool {
+        if (kEmbeds || decrypted) for (NSString *rel in filesBelow(copy)) @autoreleasepool {
             NSString *path = [copy stringByAppendingPathComponent:rel]; struct stat st;
             if (!isUniversal(path) || stat(path.fileSystemRepresentation, &st)) continue;
             Bytes part = arm64Part(readFile(path));
@@ -1085,7 +1143,7 @@ static void patchApp(const App &a, bool settle = false) {
             changes = rewriteApp(copy, settings, found, *exports, true, kEmbeds ? &libraries : nullptr, false, copy);
             if (!kEmbeds) relocate(copy, changes, copy);
         }
-        if (a.decrypted) {                  // the other programs do not fit their signatures either
+        if (decrypted) {                    // the other programs do not fit their signatures either
             std::set<std::string> seen; for (auto &c : changes) seen.insert(c.path.UTF8String);
             for (NSString *rel in filesBelow(copy)) @autoreleasepool {
                 NSString *path = [copy stringByAppendingPathComponent:rel];
@@ -1099,7 +1157,7 @@ static void patchApp(const App &a, bool settle = false) {
         if (!main) fail(@"its program could not be rewritten");
         int unsettled = 0; NSMutableSet *changing = [NSMutableSet set];
         for (auto &c : changes) [changing addObject:c.path];
-        if (kEmbeds && !a.decrypted) for (NSString *rel in storeLibraries(a, changing)) @autoreleasepool {
+        if (kEmbeds && !decrypted) for (NSString *rel in storeLibraries(a, changing)) @autoreleasepool {
             Bytes plain = readFile([copy stringByAppendingPathComponent:rel]);
             if (!encore_is_encrypted(plain)) { say(@"  %@: signed again", rel); Signing s = signingFor(plain); changes.push_back({rel, std::move(plain), s}); keep(changes.back(), copy); continue; }
             if (signsEverything() && !settle && loadedAtLaunch(copy).count(rel.UTF8String)) fail(@"%@ is still encrypted", rel);
@@ -1126,7 +1184,7 @@ static void patchApp(const App &a, bool settle = false) {
         if (kEmbeds && !signOnly) [embedded addObjectsFromArray:markersOf(a.identifier)];
         // The marker is made first and the record says so: an app that is given back does not keep it.
         NSDictionary *entry = @{@"trustMarker": @(makeTrustMarker(a)), @"path": a.path, @"version": a.version, @"files": names, @"embedded": embedded,
-                                @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"allSigned": @(unsettled), @"decrypted": @(a.decrypted), @"needed": @(a.needsNewer), @"outside": @(a.outside), @"date": NSDate.date};
+                                @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"allSigned": @(unsettled), @"decrypted": @(decrypted), @"needed": @(a.needsNewer), @"outside": @(a.outside), @"date": NSDate.date};
         if (![entry writeToFile:[record stringByAppendingPathComponent:@"record.plist"] atomically:YES]) fail(@"cannot write the record");
         stopApp(a);
         try {
