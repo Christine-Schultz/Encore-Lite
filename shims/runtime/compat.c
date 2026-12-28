@@ -6,6 +6,7 @@
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <pthread.h>
+#include <objc/message.h>
 #include <objc/runtime.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -631,6 +632,20 @@ int encore_resolve_type_name(size_t request, const char *name, size_t len, const
 
 static int enc_open_fail_log(void) {
     char path[PATH_MAX], dir[PATH_MAX];
+    typedef void *(*nstmp_fn)(void);
+    nstmp_fn nstmp = (nstmp_fn)dlsym(RTLD_DEFAULT, "NSTemporaryDirectory");
+    if (nstmp) {
+        void *ns = nstmp();
+        if (ns) {
+            SEL utf8sel = sel_registerName("UTF8String");
+            const char *utf8 = ((const char *(*)(void *, SEL))objc_msgSend)(ns, utf8sel);
+            if (utf8 && utf8[0]) {
+                snprintf(path, sizeof path, "%s/encore-lookup-fail.txt", utf8);
+                int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+                if (fd >= 0) return fd;
+            }
+        }
+    }
     const char *tmp = getenv("TMPDIR");
     if (tmp && tmp[0]) {
         snprintf(path, sizeof path, "%s/encore-lookup-fail.txt", tmp);
@@ -652,7 +667,7 @@ static int enc_open_fail_log(void) {
     return open("/private/var/tmp/encore-lookup-fail.txt", O_WRONLY | O_CREAT | O_APPEND, 0666);
 }
 
-static void enc_log_failed_lookup(const char *name, size_t len, const char *tname, size_t tlen) {
+static void enc_log_failed_lookup(const char *name, size_t len, const char *tname, size_t tlen, const enc_type_lookup *system) {
     int fd = enc_open_fail_log();
     if (fd < 0) return;
     Dl_info di; const char *image = "?";
@@ -660,9 +675,13 @@ static void enc_log_failed_lookup(const char *name, size_t len, const char *tnam
         const char *b = strrchr(di.dli_fname, '/');
         image = b ? b + 1 : di.dli_fname;
         long offset = (long)(name - (const char *)di.dli_fbase);
-        dprintf(fd, "[%d] %s+0x%lx len=%zu hex=", getpid(), image, offset, len);
+        dprintf(fd, "[%d] %s+0x%lx words=%lx,%lx,%lx,%lx len=%zu hex=", getpid(), image, offset,
+                (unsigned long)system->word[0], (unsigned long)system->word[1], (unsigned long)system->word[2],
+                (unsigned long)system->word[3], len);
     } else {
-        dprintf(fd, "[%d] %p len=%zu hex=", getpid(), (const void *)name, len);
+        dprintf(fd, "[%d] %p words=%lx,%lx,%lx,%lx len=%zu hex=", getpid(), (const void *)name,
+                (unsigned long)system->word[0], (unsigned long)system->word[1], (unsigned long)system->word[2],
+                (unsigned long)system->word[3], len);
     }
     for (size_t i = 0; i < len && i < 512; i++) dprintf(fd, "%02x", (unsigned char)name[i]);
     dprintf(fd, " translated=%d tlen=%zu thex=", tname != name, tlen);
@@ -670,6 +689,8 @@ static void enc_log_failed_lookup(const char *name, size_t len, const char *tnam
     dprintf(fd, "\n");
     close(fd);
 }
+
+static int enc_hook_seen;
 
 static enc_type_lookup enc_hook_type_by_name(size_t request, const char *name, size_t len, const void *const *args,
                                              const void *substitution, const void *witnesses) {
@@ -680,7 +701,11 @@ static enc_type_lookup enc_hook_type_by_name(size_t request, const char *name, s
     enc_type_lookup system = g_enc_orig_type_by_name(request, tname, tlen, args, substitution, witnesses);
     // word[3] is the tag: 1 is a TypeLookupError.
     if ((system.word[3] & 0xff) == 1 && encore_resolve_type_name(request, tname, tlen, args, substitution, 1, &result)) return result;
-    if ((system.word[3] & 0xff) == 1) enc_log_failed_lookup(name, len, tname, tlen);
+    if (!__atomic_exchange_n(&enc_hook_seen, 1, __ATOMIC_RELAXED)) {
+        int fd = enc_open_fail_log();
+        if (fd >= 0) { dprintf(fd, "[%d] hook-active\n", getpid()); close(fd); }
+    }
+    if ((system.word[3] & 0xff) == 1 || !system.word[0]) enc_log_failed_lookup(name, len, tname, tlen, &system);
     return system;
 }
 
