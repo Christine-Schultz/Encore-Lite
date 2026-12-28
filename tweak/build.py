@@ -35,7 +35,7 @@ from ios16 import parts as ios16  # noqa: E402
 from ios17 import parts as ios17  # noqa: E402
 
 PATCHER = [HERE / 'patcher' / n for n in ('metallib.cpp', 'fixups.cpp', 'rewrite.cpp', 'exports.cpp', 'ipa.cpp', 'main.mm')]
-FLAGS = ['-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers', '-framework', 'Foundation', '-lz']
+FLAGS = ['-O2', '-Wall', '-Werror', '-Wno-missing-field-initializers', '-framework', 'Foundation', '-framework', 'Security', '-lz']
 SUPPORT = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip() + '/System/iOSSupport/'
 UIKIT = ('-iframework', SUPPORT + 'System/Library/Frameworks', '-isystem', SUPPORT + 'usr/include', '-framework', 'UIKit')
 TIME = 1797984000      # fixed, so the same inputs give the same package
@@ -69,6 +69,18 @@ def device(sources, name, *flags, entitlements=None, architectures=('arm64',)):
     run('lipo', '-create', *parts, '-output', out) if len(parts) > 1 else shutil.copy(parts[0], out)
     for part in parts:
         part.unlink()
+    run('ldid', '-S%s' % (entitlements or ''), out)
+    return out
+
+
+def device_go(src, name, entitlements=None):
+    """Cross-compile a Go program for the device (arm64, which runs on arm64e devices too)."""
+    out = OUT / 'device' / name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    sdk = subprocess.check_output(['xcrun', '--sdk', 'iphoneos', '--show-sdk-path'], text=True).strip()
+    env = dict(os.environ, GOOS='ios', GOARCH='arm64', CGO_ENABLED='1',
+               CC='clang -arch arm64 -isysroot %s -miphoneos-version-min=13.0' % sdk)
+    subprocess.run(['go', 'build', '-trimpath', '-ldflags', '-s -w', '-o', str(out), str(src)], check=True, env=env, cwd=str(src.parent))
     run('ldid', '-S%s' % (entitlements or ''), out)
     return out
 
@@ -129,7 +141,7 @@ def job(label, program, **more):
     return plistlib.dumps(dict(Label=label, ProgramArguments=program, RunAtLoad=True, UserName='root', **more))
 
 
-def components(jailbreak, patcher, installer, launch, store, cellular, data):
+def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v5, data):
     """Every file of the package: path below the jailbreak's root -> (contents, mode)."""
     number, root, embeds, system = jailbreak
     build = ROOT / 'build'
@@ -140,6 +152,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
         **ios16.programs(embeds, side_by_side), **ios17.programs(embeds),
         'usr/bin/encore-patch': patcher,
         'usr/libexec/encore-lite/decrypt': build / 'decrypt/ipadecrypt-helper-arm64',
+        'usr/libexec/encore-lite/encore-decrypt': decrypt_v5,   # v5 (iOS 26/27) decrypt via hermes
         'usr/libexec/encore-lite/widget-memory': outside_the_sandbox(widgets) if number == 2 else widgets,
         TWEAKS + 'EncoreInstaller.dylib': installer,
         TWEAKS + 'EncoreLaunch.dylib': launch,
@@ -233,6 +246,7 @@ def main():
         return
     run('bash', str(ROOT / 'scripts/build_decrypt_helper.sh'))      # always: 0.4.0 and 0.4.1 had one whose source was never committed
     run('bash', str(HERE / 'app' / 'build_app.sh'))     # the Home Screen control app (one arm64 bundle for every package)
+    decrypt_v5 = device_go(HERE / 'decrypt' / 'encore-decrypt.go', 'encore-decrypt', entitlements=HERE / 'decrypt/entitlements.plist')
     with ThreadPoolExecutor() as pool:
         hosts = [pool.submit(host, number) for number in (0, 1)]
         built = {}
@@ -245,7 +259,7 @@ def main():
                   for folder, name, more in (('installer', 'EncoreInstaller', ()), ('launch', 'EncoreLaunch', ()), ('cellular', 'EncoreCellular', ()), ('store', 'EncoreStore', (*UIKIT, '-framework', 'QuartzCore')))))
         for one in hosts: one.result()
         for architecture, (patcher, installer, launch, cellular, store) in built.items():
-            files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), cellular.result(), data)
+            files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), cellular.result(), decrypt_v5, data)
             out = package(architecture, files)
             print('%s: %d files, %.1f MB' % (out, len(files), out.stat().st_size / 1e6))
 

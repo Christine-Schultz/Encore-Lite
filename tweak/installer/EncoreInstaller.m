@@ -14,8 +14,10 @@
 #include <os/log.h>
 #include <unistd.h>
 
-// The newest version whose apps iOS 16 and 17 can decrypt: apps that require iOS 26 come only with newer FairPlay data.
-static NSString *const kVersion = @"18.7", *const kBuild = @"22H20";
+// The version reported to the App Store so it serves apps for newer iOS. Now that iOS 26/27
+// apps are decrypted on-device by hermes (see encore-patch), this covers them too, so their
+// encrypted builds download natively instead of only through decrypt.day.
+static NSString *const kVersion = @"27.2", *const kBuild = @"24B156";
 
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
 // Those come from decrypt.day, once the App Store offers them.

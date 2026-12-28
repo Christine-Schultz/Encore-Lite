@@ -20,7 +20,7 @@ int main(void) {
         NSDictionary *body = @{@"osVersion": @"16.3.1", @"mtOsVersion": @"16.3.1", @"osBuildNumber": @"20D67", @"salableAdamId": @1};
         for (NSNumber *format in @[@(NSPropertyListXMLFormat_v1_0), @(NSPropertyListBinaryFormat_v1_0)]) {
             NSDictionary *sent = asked(buy, body, format.unsignedIntegerValue);
-            assert([sent[@"osVersion"] isEqual:@"18.7"] && [sent[@"mtOsVersion"] isEqual:@"18.7"] && [sent[@"osBuildNumber"] isEqual:@"22H20"]);
+            assert([sent[@"osVersion"] isEqual:@"27.2"] && [sent[@"mtOsVersion"] isEqual:@"27.2"] && [sent[@"osBuildNumber"] isEqual:@"24B156"]);
             assert(!sent[@"mtOsBuildNumber"] && [sent[@"salableAdamId"] isEqual:@1]);
             assert([asked(@"https://example.invalid/buyProduct", body, format.unsignedIntegerValue) isEqual:body]);
         }
