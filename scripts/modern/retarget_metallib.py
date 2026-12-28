@@ -7,7 +7,7 @@
 iOS 16 compiles AIR 2.5 / MSL 3.0 only, and its compiler is built on an old LLVM: the rewritten bitcode must be readable by that
 LLVM and must not use anything it lacks. A library is converted function by function; for every function this
 
-  * sets the triple (air64-apple-ios16.7.0), the VERS tag, the library header version and a fresh UUID; relocates the absolute
+  * sets the triple (air64-apple-ios16.0.0), the VERS tag, the library header version and a fresh UUID; relocates the absolute
     tail offsets (HDYN/RLST) and pads every function blob to 16 bytes, recomputing each HASH;
   * rewrites air.version / air.language_version to 2.5.0 / Metal 3.0.0 (iOS 16 checks them when it specializes function constants);
   * drops attributes the old reader does not know (noundef, nofree, nosync, mustprogress, willreturn, memory(...), string attrs) together
@@ -1199,7 +1199,7 @@ def convert_blob(blob, opts):
 # ======================================================================
 TARGET_AIR = (2, 5)
 TARGET_LANG = (3, 0)
-TARGET_TRIPLE = 'air64-apple-ios16.7.0'
+TARGET_TRIPLE = 'air64-apple-ios16.0.0'
 DEFAULT_PASSES = dict(triple=TARGET_TRIPLE, attrs=True, poison=True, kinds=True, samplers=True, unops=True, versions=True)
 
 def function_needs_conversion(func):
@@ -1227,7 +1227,7 @@ def retarget_bytes(data, passes=DEFAULT_PASSES):
     L.new_uuid = True
     major, minor = struct.unpack_from('<HH', L.hdr, 0x0c)
     struct.pack_into('<H', L.hdr, 8, 7)                  # AIR 2.5 library
-    struct.pack_into('<HH', L.hdr, 0x0c, 16, 7)          # built for iOS 16.7
+    struct.pack_into('<HH', L.hdr, 0x0c, 16, 0)          # built for iOS 16.0
     return write_metallib(L), report
 
 def verify(data):
