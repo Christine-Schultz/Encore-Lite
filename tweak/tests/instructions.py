@@ -30,10 +30,13 @@ def check(path):
 
 def shipped():
     build = ROOT / 'build'
+    # encore-decrypt is a Go binary whose only "newer" instructions are LSE atomics the Go
+    # runtime selects at runtime from the CPU's ATOMICS feature, so they never run on an A9.
     return [build / p for p in ('mobile/EncoreApps16.dylib', 'observation/libswiftObservation.dylib', 'synchronization/libswiftSynchronization.dylib',
                                 'swift-darwin/libswift_errno.dylib', 'swift-darwin/libswift_stdio.dylib', 'swift-signal/libswift_signal.dylib',
                                 'image-playground/ImagePlayground', 'contacts/ContactProvider', 'decrypt/ipadecrypt-helper-arm64',
-                                'widget-memory/encore-widget-memory', 'uikit/EncoreUIKit16.dylib')] + sorted((build / 'tweak/device').glob('**/*'))
+                                'widget-memory/encore-widget-memory', 'uikit/EncoreUIKit16.dylib')] + \
+        [p for p in sorted((build / 'tweak/device').glob('**/*')) if p.name != 'encore-decrypt']
 
 
 bad = 0
