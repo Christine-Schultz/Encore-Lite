@@ -28,6 +28,8 @@ def main():
     jobs.append(('firmware', ['firmware.py']))
     jobs.append(('state', ['state.py']))
     jobs.append(('older processors', ['older_cpu.py']))
+    jobs.append(('iOS 15', ['system15.py']))
+    jobs.append(('iOS 15 fixture waiting', ['fixture_waiting.py']))
     jobs.append(('update list', ['update_list.py']))
     jobs.append(('IPA files', ['ipa_files.py']))
     jobs.append(('iOS 17', ['system17.py']))

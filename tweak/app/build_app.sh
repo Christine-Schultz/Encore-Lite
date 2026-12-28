@@ -5,14 +5,15 @@ cd "$(dirname "$0")/../.."
 HERE=tweak/app
 OUT=build/app
 APP="$OUT/EncoreLite.app"
-SDK=$(xcrun --show-sdk-path)
+# Nothing in it needs more than iOS 15: with the SDK of iOS, like the hooks (device() in tweak/build.py).
+SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 rm -rf "$APP"; mkdir -p "$APP"
 
-clang -target arm64-apple-ios16.0-macabi -isysroot "$SDK" -mcpu=apple-a9 -fobjc-arc -O2 -Wall \
-  -iframework "$SDK/System/iOSSupport/System/Library/Frameworks" -isystem "$SDK/System/iOSSupport/usr/include" \
+clang -target arm64-apple-ios15.6 -isysroot "$SDK" -mcpu=apple-a9 -fobjc-arc -O2 -Wall \
+  -Werror=unguarded-availability \
   -framework UIKit -framework Foundation -framework CoreGraphics -framework UserNotifications -framework WebKit -framework UniformTypeIdentifiers -lz \
   "$HERE/EncoreLite.m" "$HERE/DecryptDay.m" "$HERE/Install.m" -o "$APP/EncoreLite"
-python3 -I -c "import sys; from pathlib import Path; sys.path.insert(0,'scripts'); from apple_platform import target_platform; target_platform(Path('$APP/EncoreLite'), device=True)"
+python3 -I -c "import sys; from pathlib import Path; sys.path.insert(0,'scripts'); from apple_platform import target_platform; target_platform(Path('$APP/EncoreLite'), device=True, minimum=0x0f0600)"
 
 cp "$HERE/Info.plist" "$APP/Info.plist"
 for table in "$HERE"/*.lproj/Localizable.strings; do

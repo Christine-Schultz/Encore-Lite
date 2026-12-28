@@ -6,12 +6,16 @@ PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
 mkdir -p @ROOT@/var/log
 # An app that failed three times is left alone. This version may do better.
 rm -f @STATE@/failures.plist @STATE@/network-allowed        # the second is of 0.5.3 and before
-# EncoreCellular is only for iOS 16: iOS 17 keeps its connection.
-case "$(uname -r)" in 22.*) more=CommCenter ;; *) more= ;; esac
+# EncoreCellular is only for iOS 16; iOS 15 has no widget memory helper yet.
+case "$(uname -r)" in
+21.*) more=; jobs="dev.encore.patch" ;;
+22.*) more=CommCenter; jobs="dev.encore.widget-memory dev.encore.patch" ;;
+*) more=; jobs="dev.encore.widget-memory dev.encore.patch" ;;
+esac
 for name in installd appstored AppStore TestFlight $more installcoordinationd com.apple.MobileInstallationHelperService; do
     killall -9 "$name" 2>/dev/null
 done
-for job in dev.encore.widget-memory dev.encore.patch; do
+for job in $jobs; do
     launchctl unload "@ROOT@/Library/LaunchDaemons/$job.plist" 2>/dev/null
     launchctl load "@ROOT@/Library/LaunchDaemons/$job.plist"
 done

@@ -4,18 +4,22 @@ from hashlib import sha256
 from pathlib import Path
 import os
 import subprocess as sp
+import sys
 import tempfile
 
 from apple_platform import target_platform
 from client_linkage import client_linkage
 
 ROOT = Path(__file__).resolve().parents[1]
-MOBILE = ROOT / 'build/mobile'
+IOS15 = '--ios15' in sys.argv[1:]
+MOBILE = ROOT / ('build/ios15/19G71/compat' if IOS15 else 'build/mobile')
 BACKPORT = 'EncoreApps16.dylib'
 OVERLAY = 'libswiftObservation.dylib'
 PROVIDER = '/usr/lib/swift/' + OVERLAY
-OUTPUT = ROOT / 'build/observation'
-SDK = Path(os.environ.get('ENCORE_IOS16_TBDS', str(Path(__file__).resolve().parent.parent / 'build/sdk131/ios16_tbds'))).resolve()
+OUTPUT = ROOT / ('build/ios15/19G71/observation' if IOS15 else 'build/observation')
+SDK = Path(os.environ.get('ENCORE_IOS15_TBDS' if IOS15 else 'ENCORE_IOS16_TBDS',
+                         str(ROOT / ('build/ios15/19G71/tbds' if IOS15 else 'build/sdk131/ios16_tbds')))).resolve()
+PLATFORM = '15.6' if IOS15 else '16.0'
 
 
 def run(*args):
@@ -37,10 +41,10 @@ def build(work):
     symbols = work / 'exports.txt'
     symbols.write_text(''.join(name + '\n' for name in names))
     obj = work / 'anchor.o'
-    run('clang', '-target', 'arm64-apple-ios16.0', '-O2', '-nostdinc', '-c',
+    run('clang', '-target', 'arm64-apple-ios' + PLATFORM, '-O2', '-nostdinc', '-c',
         ROOT / 'shims/observation/Anchor.c', '-o', obj)
     lib = work / OVERLAY
-    run('xcrun', 'ld', '-dylib', '-arch', 'arm64', '-platform_version', 'ios', '16.0', '16.0',
+    run('xcrun', 'ld', '-dylib', '-arch', 'arm64', '-platform_version', 'ios', PLATFORM, PLATFORM,
         '-install_name', PROVIDER, '-compatibility_version', '1.0', '-current_version', '1.0',
         '-reexported_symbols_list', symbols, obj, shared, SDK / 'libSystem.B.dylib.tbd', '-o', lib)
     test = work / 'tracking'

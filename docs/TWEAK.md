@@ -4,7 +4,7 @@
 It is published at <https://repo.px86.dev>. The iOS 27 SwiftUI family is Apple's code, so it is not part of the package: apps
 that need it are adapted for iOS 16's SwiftUI, and may not work.
 
-It needs iOS 16.0 to 16.7 on any chip (or iOS 17.0 to 17.3.1, rootless or RootHide: [IOS17.md](IOS17.md) has what is different there), a rootful (`iphoneos-arm`), rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak,
+It needs iOS 16.0 to 16.7 on any chip (or iOS 17.0 to 17.3.1, rootless or RootHide: [IOS17.md](IOS17.md); or iOS 15.6, RootHide: [IOS15.md](IOS15.md)), a rootful (`iphoneos-arm`), rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak,
 ElleKit 1.2 or later, and AppSync Unified. Older ElleKit breaks a system function on iOS 16 with an A12 or later, and adapted apps end at launch.
 The names of the packages say which jailbreak they are for, not which chip. Only the iPhone X with iOS 16.7
 has been tested; for the others it was checked that the code uses nothing they lack (`tweak/tests/instructions.py`, and the exports of iOS 16.0.3 and 16.1).
@@ -18,8 +18,8 @@ If Sileo reports an unmet `firmware (<< 17.0)` dependency with 0.4.13, check the
 and compare it with `dpkg-query -W firmware`. Include both versions and the Sileo version in a report.
 The dependency error alone does not establish which iOS version is running.
 
-The full iOS 16 package asks Sileo for `firmware (>= 16.0)`. The [pre-install script](../tweak/package/preinst) checks the running kernel
-before unpacking and only accepts Darwin 22 (iOS 16) and, rootless and on RootHide, Darwin 23.0 to 23.3 (iOS 17.0 to 17.3.1). This lets a device
+The full package asks Sileo for `firmware (>= 16.0)` on rootful and rootless, and `firmware (>= 15.6)` on RootHide. The [pre-install script](../tweak/package/preinst) checks the running kernel
+before unpacking and only accepts Darwin 22 (iOS 16), Darwin 23.0 to 23.3 (iOS 17.0 to 17.3.1) on rootless and RootHide, and Darwin 21.6 (iOS 15.6) on RootHide. This lets a device
 with a higher reported firmware version reach the check. On another iOS Sileo may download the package, but installation will still fail.
 
 ## What happens on iOS 16

@@ -23,7 +23,12 @@ extension View {
                                                     completion: @escaping @Sendable (Result<Bool, any Error>) -> Void) -> some View {
         modifier(HealthRequest(trigger: trigger) {
             guard canRequestHealthAccess(read: true, write: false, completion: completion) else { return }
+#if ENCORE_IOS15
+            // iOS 17's per-object request does not exist here; ask for read access to the type.
+            store.requestAuthorization(toShare: nil, read: [objectType]) { completion(answer($0, $1)) }
+#else
             store.requestPerObjectReadAuthorization(for: objectType, predicate: predicate) { completion(answer($0, $1)) }
+#endif
         })
     }
 }

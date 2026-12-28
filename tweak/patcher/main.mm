@@ -18,7 +18,7 @@
 #import <Foundation/Foundation.h>
 #import "../Localization.h"
 #import "../AppleApps.h"
-#import "../System.h"
+#import "../Capabilities.h"
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
@@ -102,8 +102,7 @@ static NSString *const kState = ENCORE_JAILBREAK == ENCORE_ROOTLESS ? onPhone(@"
 static const ELSystem *const kSystem = ELSystemHere() ?: &kSystem16;       // needsSystem() refuses an iOS that is neither
 static NSString *forSystem(NSString *path) {
     if (!kSystem->byMinor) return jailbreakPath(path);
-    NSOperatingSystemVersion v = NSProcessInfo.processInfo.operatingSystemVersion;
-    return [jailbreakPath(path) stringByAppendingFormat:@"/%ld.%ld", (long)v.majorVersion, (long)v.minorVersion];
+    return [jailbreakPath(path) stringByAppendingFormat:@"/%@", ELSystemFolder()];
 }
 static NSString *const kData = forSystem(@"/usr/share/encore-lite");                // catalog.tsv, forced.txt, split-overlays.txt
 static NSString *const kHelper = jailbreakPath(@"/usr/libexec/encore-lite/decrypt");
@@ -377,6 +376,7 @@ static std::unordered_set<std::string> readLines(NSString *path, bool firstWord)
 static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
     RewriteSettings s; s.compatPath = kCompatName.UTF8String;
     s.runtimeHooks = kSystem->runtimeHooks;
+    s.preferHostProviders = kSystem->major == 15;
     s.catalog = readLines([data stringByAppendingPathComponent:@"catalog.tsv"], false);
     s.forced = readLines([data stringByAppendingPathComponent:@"forced.txt"], true);
     s.splitOverlaySymbols = readLines([data stringByAppendingPathComponent:@"split-overlays.txt"], true);
@@ -397,6 +397,7 @@ static NSString *adapterOf(const RewriteSettings &s) {
     }
     for (auto &l : s.reexportedLibraries) add(l);
     if (!s.runtimeHooks.empty()) add(s.runtimeHooks);
+    if (s.preferHostProviders) add("prefer-host");
     unsigned char h[32]; CC_SHA256_Final(h, &c);
     NSMutableString *hex = [NSMutableString string]; for (unsigned char b : h) [hex appendFormat:@"%02x", b]; return hex;
 }
@@ -424,6 +425,30 @@ static int probe(NSString *app) {
         std::string s = std::string(kind) + "\t" + leaf + "\t" + name;
         if (printed.insert(s).second) puts(s.c_str());
     };
+    // Our companion libraries may re-export EncoreApps16, which must not be dlopen'd into this process. Read their
+    // exported symbols straight from the files instead.
+    auto packaged = [](const std::string &lib) {
+        for (const char *p : kProvided) if (lib == p) return true;
+        return false;
+    };
+    std::map<std::string, std::pair<std::unordered_set<std::string>, std::vector<std::string>>> packaged_exports;
+    std::function<bool(const std::string &, const std::string &)> packagedHas;
+    packagedHas = [&](const std::string &lib, const std::string &name) -> bool {
+        auto it = packaged_exports.find(lib);
+        if (it == packaged_exports.end()) {
+            std::unordered_set<std::string> symbols; std::vector<std::string> reexports;
+            try { encore_read_library(readFile(@(openPath(lib).c_str())), symbols, reexports); } catch (...) {}
+            it = packaged_exports.emplace(lib, std::make_pair(std::move(symbols), std::move(reexports))).first;
+        }
+        if (it->second.first.count(name)) return true;
+        for (const auto &r : it->second.second) {
+            std::string target = r;
+            if (!target.compare(0, 13, "@loader_path/")) target = "/usr/lib/" + target.substr(13);
+            if (packaged(target) || !target.compare(0, 15, "/usr/lib/encore")) { if (packagedHas(target, name)) return true; }
+            else if (exports->has(target, name)) return true;
+        }
+        return false;
+    };
     for (NSString *rel in filesBelow(app)) @autoreleasepool {
         NSString *path = [app stringByAppendingPathComponent:rel];
         if (!looksLikeMacho(path)) continue;
@@ -438,6 +463,10 @@ static int probe(NSString *app) {
             if (lib.find("EncoreApps16") != std::string::npos || !lib.compare(0, 15, "/usr/lib/encore")) continue;
             bool unlisted = !exports->listed(lib);
             if (e.weak && !unlisted) continue;
+            if (packaged(lib)) {
+                if (!packagedHas(lib, e.name)) line("unresolved", encore_library_leaf(lib), e.name);
+                continue;
+            }
             auto it = libraries.find(lib);
             if (it == libraries.end()) {
                 Library l = {dlopen(openPath(lib).c_str(), RTLD_LAZY | RTLD_LOCAL), nullptr};
@@ -712,7 +741,13 @@ static std::vector<App> installedApps() {
             // Info.plist may ask for more than the program does: the App Store thins apps for the iOS that the phone reports and puts
             // that there. Such an app runs here as it is. One that was patched although it does is still looked after.
             uint32_t built = 0;
-            if (a.major < 26 && !a.needsNewer) {
+            if ((host >> 16) == 15 && ELFixtureBundle(a.identifier)) {
+                // The iOS 15.6 fixture is forced through the normal update path even though its Info.plist already says 15.6,
+                // so rollback and repatching work. Other apps use the ordinary minimum-version path.
+                a.needsNewer = true;
+                a.decrypted = true;
+                a.outside = true;
+            } else if (a.major < 26 && !a.needsNewer) {
                 // It was patched before (not only signed again), or it asks for an iOS that its libraries do not run on.
                 const bool before = record && (![record[@"decrypted"] boolValue] || [record[@"needed"] boolValue]);
                 const uint32_t need = !before && (a.waits || !a.decrypted) && conditionOf(a) == Store ? librariesNeed(a.path, host) : 0;
@@ -1082,9 +1117,22 @@ static void fitProcessor(NSString *app) {
     }
 }
 
+// Refuse encrypted input before changing any files on a system without the decryption helper.
+static void rejectEncrypted(const App &a) {
+    if (ELCapabilityEnabled(ELCapEncrypted)) return;
+    for (NSString *rel in filesBelow(a.path)) @autoreleasepool {
+        NSString *path = [a.path stringByAppendingPathComponent:rel];
+        if (!looksLikeMacho(path) && !isUniversal(path)) continue;
+        Bytes d = readFile(path);
+        if (encore_is_encrypted(isUniversal(path) ? arm64Part(d) : d))
+            fail(@"%@: %@ is encrypted; decryption is not supported on %@", a.name, rel, ELSystemName());
+    }
+}
+
 // `settle`: accept libraries that could not be decrypted. The app may not need them at launch.
 static bool outdated(const App &a, NSDictionary *record);
 static void patchApp(const App &a, bool settle = false) {
+    rejectEncrypted(a);
     if (a.waits && encore_is_encrypted(readFile([a.path stringByAppendingPathComponent:a.executable]))) {    // the App Store's after all
         unlink(waitingMark(a.identifier).fileSystemRepresentation);
         App plain = a; plain.decrypted = plain.waits = false;
@@ -1354,6 +1402,7 @@ static int exportFolder() {
     fail(@"cannot create %@", kExports);
 }
 static NSString *exportApp(const App &a) {
+    if (!ELCapabilityEnabled(ELCapExport)) fail(@"exporting is not supported on %@", ELSystemName());
     const Condition condition = conditionOf(a); const bool again = condition == Patched;
     if (condition == Unreadable) fail(@"%@ cannot be read", a.name);
     if (condition == Foreign || (!a.needsNewer && !again)) fail(@"%@ is not one that Encore Lite patches", a.name);
@@ -1637,8 +1686,11 @@ static NSString *separately(const App &a, NSString *what) {
 static void separately(const App &a, bool update, bool settle) { separately(a, update ? @"update" : settle ? @"settle" : @"patch"); }
 static int one(NSString *identifier, NSString *what, NSString *reason) {
     try {
+        if (!ELCapabilityEnabled([what isEqual:@"export"] ? ELCapExport : ELCapPatch))
+            fail(@"%@ is not supported on %@", [what isEqual:@"export"] ? @"exporting" : what, ELSystemName());
         App a = findApp(identifier);
         watchForStop(a);
+        if (![what isEqual:@"export"]) rejectEncrypted(a);
         if ([what isEqual:@"export"]) { if (![exportApp(a) writeToFile:reason atomically:YES encoding:NSUTF8StringEncoding error:nil]) fail(@"cannot write %@", reason); }
         else if (NSDictionary *record = recordOf(identifier); [what isEqual:@"update"] && kSystem->fromOriginals && record && !record[@"discarded"]) {
             // Without those files, which can be deleted to save space, the patched ones have to do, as on iOS 16.
@@ -1860,6 +1912,7 @@ static Folders appFolders(bool &arriving) {
 // (the phone may have been locked), three times for each version.
 // Says whether another pass is needed: launchd does not report apps that arrive meanwhile.
 static bool automaticPass() {
+    if (!ELCapabilityEnabled(ELCapAutomatic)) return false;
     shortenLog();
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:kWork error:nil])        // of a killed run
         if ([name hasPrefix:@"encore-patch-"]) remove([kWork stringByAppendingPathComponent:name]);
@@ -2111,12 +2164,12 @@ int main(int argc, char **argv) {
             if ([command isEqual:@"notify"] && argc == 5) return postNotification(args[2], args[3], args[4]);
             if ([command isEqual:@"probe"] && argc == 3) return probe(args[2]);
             if ([command isEqual:@"needs"] && argc <= 3) return needs(argc == 3 ? args[2] : nil);
-            if ([command isEqual:@"patch"] && argc == 3) { needsSystem(); int l = lockState(); setSkipped(args[2], false); patchApp(patchedAnyway(findApp(args[2]))); publishNow(); close(l); return 0; }
-            if ([command isEqual:@"export"] && argc == 3) { needsSystem(); int l = lockState(); NSString *ipa = exportApp(findApp(args[2])); close(l); puts(ipa.UTF8String); return 0; }
+            if ([command isEqual:@"patch"] && argc == 3) { needsSystem(); if (!ELCapabilityEnabled(ELCapPatch)) fail(@"patching is not supported on %@", ELSystemName()); int l = lockState(); setSkipped(args[2], false); patchApp(patchedAnyway(findApp(args[2]))); publishNow(); close(l); return 0; }
+            if ([command isEqual:@"export"] && argc == 3) { needsSystem(); if (!ELCapabilityEnabled(ELCapExport)) fail(@"exporting is not supported on %@", ELSystemName()); int l = lockState(); NSString *ipa = exportApp(findApp(args[2])); close(l); puts(ipa.UTF8String); return 0; }
             if ([command isEqual:@"restore"] && argc == 3) { int l = lockState(); restoreApp(args[2]); setSkipped(args[2], true); close(l); return 0; }
             if ([command isEqual:@"restore-all"] && argc == 2) { int l = lockState(), r = restoreAll(); close(l); return r; }
             if ([command isEqual:@"one"] && argc == 5) return one(args[2], args[3], args[4]);          // for auto, which has the lock
-            if ([command isEqual:@"auto"] && argc == 2) { needsSystem(); if (nothingNew()) return 0; stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
+            if ([command isEqual:@"auto"] && argc == 2) { needsSystem(); if (!ELCapabilityEnabled(ELCapAutomatic)) return 0; if (nothingNew()) return 0; stayAlive(); int l = lockState(), r = automatic(); close(l); return r; }
             if ([command isEqual:@"metallib"] && argc == 4) {
                 MetallibResult r = retarget(args[2]);
                 say(@"%d converted, %d left", r.converted, r.failed); for (auto &w : r.reasons) say(@"  %s", w.c_str());
@@ -2139,12 +2192,15 @@ int main(int argc, char **argv) {
             }
             if ([command isEqual:@"rewrite"] && argc >= 6) {
                 RewriteSettings settings = settingsFrom(args[4], args[5]); Findings found; NSString *tbds = nil, *embed = nil; bool again = false, moves = false;
-                for (int i = 6; i + 1 < argc; i += 2) {
+                for (int i = 6; i < argc; i++) {
+                    if ([args[i] isEqual:@"--prefer-host"]) { settings.preferHostProviders = true; continue; }
+                    if ([args[i] isEqual:@"--again"]) { again = true; continue; }
+                    if ([args[i] isEqual:@"--relocate"]) { moves = true; continue; }
+                    if (i + 1 >= argc) break;
                     if ([args[i] isEqual:@"--tbds"]) tbds = args[i + 1];
                     if ([args[i] isEqual:@"--embed"]) embed = args[i + 1];
-                    if ([args[i] isEqual:@"--again"]) again = true;
-                    if ([args[i] isEqual:@"--relocate"]) moves = true;
                     if ([args[i] isEqual:@"--findings"]) { std::ifstream in(args[i + 1].fileSystemRepresentation); if (!in) fail(@"missing %@", args[i + 1]); addFindings(found, in); }
+                    i++;
                 }
                 auto exports = tbds ? encore_tbd_exports(tbds.fileSystemRepresentation) : encore_cache_exports();
                 std::set<std::string> libraries;
