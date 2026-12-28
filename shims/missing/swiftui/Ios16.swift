@@ -219,6 +219,30 @@ public struct ToolbarPlacement {
 }
 
 @available(iOS 16.0, *)
+public struct UIHostingControllerSizingOptions: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let preferredContentSize = Self(rawValue: 1 << 0)
+    public static let intrinsicContentSize = Self(rawValue: 1 << 1)
+}
+
+private var encoreSizingOptionsKey: UInt8 = 0
+
+@available(iOS 16.0, *)
+extension UIHostingController {
+    @MainActor public var sizingOptions: UIHostingControllerSizingOptions {
+        get {
+            let raw = objc_getAssociatedObject(self, &encoreSizingOptionsKey) as? UInt
+            return UIHostingControllerSizingOptions(rawValue: Int(raw ?? 0))
+        }
+        set {
+            objc_setAssociatedObject(self, &encoreSizingOptionsKey, UInt(newValue.rawValue),
+                                     .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+        }
+    }
+}
+
+@available(iOS 16.0, *)
 public struct EncoreSharedBackgroundToolbarContent<Base: ToolbarContent>: ToolbarContent {
     let base: Base
     public var body: Base { return base }
