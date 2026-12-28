@@ -1,5 +1,6 @@
 #include <stdint.h>
 #include <stddef.h>
+#include <limits.h>
 #include <stdio.h>
 #include <string.h>
 #include <dlfcn.h>
@@ -628,15 +629,41 @@ int encore_resolve_type_name(size_t request, const char *name, size_t len, const
     return 0;
 }
 
+static int enc_open_fail_log(void) {
+    char path[PATH_MAX], dir[PATH_MAX];
+    const char *tmp = getenv("TMPDIR");
+    if (tmp && tmp[0]) {
+        snprintf(path, sizeof path, "%s/encore-lookup-fail.txt", tmp);
+        int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+        if (fd >= 0) return fd;
+    }
+    size_t n = confstr(_CS_DARWIN_USER_TEMP_DIR, dir, sizeof dir);
+    if (n > 0 && n <= sizeof dir) {
+        snprintf(path, sizeof path, "%s/encore-lookup-fail.txt", dir);
+        int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+        if (fd >= 0) return fd;
+    }
+    const char *home = getenv("HOME");
+    if (home && home[0]) {
+        snprintf(path, sizeof path, "%s/tmp/encore-lookup-fail.txt", home);
+        int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+        if (fd >= 0) return fd;
+    }
+    return open("/private/var/tmp/encore-lookup-fail.txt", O_WRONLY | O_CREAT | O_APPEND, 0666);
+}
+
 static void enc_log_failed_lookup(const char *name, size_t len, const char *tname, size_t tlen) {
-    int fd = open("/private/var/tmp/encore-lookup-fail.txt", O_WRONLY | O_CREAT | O_APPEND, 0666);
+    int fd = enc_open_fail_log();
     if (fd < 0) return;
     Dl_info di; const char *image = "?";
     if (dladdr(name, &di) && di.dli_fname) {
         const char *b = strrchr(di.dli_fname, '/');
         image = b ? b + 1 : di.dli_fname;
+        long offset = (long)(name - (const char *)di.dli_fbase);
+        dprintf(fd, "[%d] %s+0x%lx len=%zu hex=", getpid(), image, offset, len);
+    } else {
+        dprintf(fd, "[%d] %p len=%zu hex=", getpid(), (const void *)name, len);
     }
-    dprintf(fd, "[%d] %p %s len=%zu hex=", getpid(), (const void *)name, image, len);
     for (size_t i = 0; i < len && i < 512; i++) dprintf(fd, "%02x", (unsigned char)name[i]);
     dprintf(fd, " translated=%d tlen=%zu thex=", tname != name, tlen);
     for (size_t i = 0; i < tlen && i < 512; i++) dprintf(fd, "%02x", (unsigned char)tname[i]);
