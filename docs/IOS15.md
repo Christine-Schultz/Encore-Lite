@@ -483,7 +483,15 @@ newer instructions. `split-overlays.txt` is now backed by the shipped split
 libraries. `0.5.5-ios15test22` packages all eight libraries under
 `/usr/lib/encore-lite/15.6/` with side-by-side `@loader_path` dependencies
 and package SHA-256
-`e5f24b66c10732974ca2fb5c16db5bb4ee346231cf42b7c204c6949d9f488145`; it has not
+`e5f24b66c10732974ca2fb5c16db5bb4ee346231cf42b7c204c6949d9f488145`. It was
+installed on the device; the Amazon update worker blocked after writing
+`findings.tsv`: `probe` dlopen'd a
+provided companion library, which loaded EncoreApps16 into the patcher and
+deadlocked. The live kernel jetsam limit was 1200 MB (the launchd blueprint
+showed 6 MB), so this was not a memory freeze. `0.5.5-ios15test23` makes
+`probe` read provided libraries' exports from their files instead of dlopening
+them, with package SHA-256
+`349804700161aabd7765c74f3fd74f93c103c882f0e59c9870d85bb82bd3a638`; it has not
 been installed or validated on the device. No device validation of the new
 APIs or companion libraries has been performed yet; remaining work is the
 absent-framework APIs and WP3 offline rewrite audit.

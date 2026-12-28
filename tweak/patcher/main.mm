@@ -392,6 +392,28 @@ static int probe(NSString *app) {
         std::string s = std::string(kind) + "\t" + leaf + "\t" + name;
         if (printed.insert(s).second) puts(s.c_str());
     };
+    // Our companion libraries may re-export EncoreApps16, which must not be dlopen'd into this process. Read their
+    // exported symbols straight from the files instead.
+    auto packaged = [](const std::string &lib) {
+        for (const char *p : kProvided) if (lib == p) return true;
+        return false;
+    };
+    std::map<std::string, std::pair<std::unordered_set<std::string>, std::vector<std::string>>> packaged_exports;
+    std::function<bool(const std::string &, const std::string &)> packagedHas;
+    packagedHas = [&](const std::string &lib, const std::string &name) -> bool {
+        auto it = packaged_exports.find(lib);
+        if (it == packaged_exports.end()) {
+            std::unordered_set<std::string> symbols; std::vector<std::string> reexports;
+            try { encore_read_library(readFile(@(openPath(lib).c_str())), symbols, reexports); } catch (...) {}
+            it = packaged_exports.emplace(lib, std::make_pair(std::move(symbols), std::move(reexports))).first;
+        }
+        if (it->second.first.count(name)) return true;
+        for (const auto &r : it->second.second) {
+            if (packaged(r) || !r.compare(0, 15, "/usr/lib/encore")) { if (packagedHas(r, name)) return true; }
+            else if (exports->has(r, name)) return true;
+        }
+        return false;
+    };
     for (NSString *rel in filesBelow(app)) @autoreleasepool {
         NSString *path = [app stringByAppendingPathComponent:rel];
         if (!looksLikeMacho(path)) continue;
@@ -406,6 +428,10 @@ static int probe(NSString *app) {
             if (lib.find("EncoreApps16") != std::string::npos || !lib.compare(0, 15, "/usr/lib/encore")) continue;
             bool unlisted = !exports->listed(lib);
             if (e.weak && !unlisted) continue;
+            if (packaged(lib)) {
+                if (!packagedHas(lib, e.name)) line("unresolved", encore_library_leaf(lib), e.name);
+                continue;
+            }
             auto it = libraries.find(lib);
             if (it == libraries.end()) {
                 Library l = {dlopen(openPath(lib).c_str(), RTLD_LAZY | RTLD_LOCAL), nullptr};
