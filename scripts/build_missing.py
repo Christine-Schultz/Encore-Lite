@@ -332,6 +332,8 @@ def compile_objects(work, modern=False, ios15=False):
                 run(['-Onone' if a == '-O' else a for a in swift] + desk + checks_off
                     + ['-suppress-warnings', '-D', 'ENCORE_IOS15', '-module-name', 'EncoreStringProcessing',
                        '-Xfrontend', '-module-abi-name', '-Xfrontend', '_StringProcessing',
+                       '-Xfrontend', '-disable-implicit-string-processing-module-import',
+                       '-Xfrontend', '-disable-autolink-frameworks',
                        '-emit-object', ROOT / 'shims/older15/runtime/StringProcessing16.swift', '-o', 'StringProcessing.o'])
             objects.append(work / 'StringProcessing.o')
             pending.append(compilers.submit(string_processing))

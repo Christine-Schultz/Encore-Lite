@@ -54,42 +54,43 @@ public struct Regex<Output>: RegexComponent {
     @usableFromInline internal func _buildOutput(full: Substring, captures: [Substring?]) -> Output {
         let type = ObjectIdentifier(Output.self)
         if type == ObjectIdentifier(Substring.self) {
-            return unsafeBitCast(full, to: Output.self)
-        }
-        if type == ObjectIdentifier((Substring, Substring).self) {
-            let value: (Substring, Substring) = (full, captures.first.flatMap { $0 } ?? "")
-            return unsafeBitCast(value, to: Output.self)
-        }
-        if type == ObjectIdentifier((Substring, Substring?).self) {
-            let value: (Substring, Substring?) = (full, captures.first ?? nil)
-            return unsafeBitCast(value, to: Output.self)
-        }
-        if type == ObjectIdentifier((Substring, Substring, Substring?).self) {
-            let value: (Substring, Substring, Substring?) =
-                (full, captures.count > 0 ? (captures[0] ?? "") : "", captures.count > 1 ? captures[1] : nil)
-            return unsafeBitCast(value, to: Output.self)
-        }
-        if type == ObjectIdentifier((Substring, Substring, Substring?, Substring?).self) {
-            let value: (Substring, Substring, Substring?, Substring?) =
-                (full,
-                 captures.count > 0 ? (captures[0] ?? "") : "",
-                 captures.count > 1 ? captures[1] : nil,
-                 captures.count > 2 ? captures[2] : nil)
-            return unsafeBitCast(value, to: Output.self)
-        }
-        if type == ObjectIdentifier((Substring, type: Substring, tier: Substring, term: Substring?).self) {
-            let value: (Substring, type: Substring, tier: Substring, term: Substring?) =
-                (full,
-                 captures.count > 0 ? (captures[0] ?? "") : "",
-                 captures.count > 1 ? (captures[1] ?? "") : "",
-                 captures.count > 2 ? captures[2] : nil)
-            return unsafeBitCast(value, to: Output.self)
+            return full as! Output
         }
         if type == ObjectIdentifier(AnyRegexOutput.self) {
-            return unsafeBitCast(AnyRegexOutput(), to: Output.self)
+            return AnyRegexOutput() as! Output
         }
-        // Unknown capture shape: preserve the whole match when its layout allows it.
-        return unsafeBitCast(full, to: Output.self)
+        let meta = unsafeBitCast(Output.self, to: UnsafeRawPointer.self)
+        guard meta.load(as: UInt.self) == 0x301 else {
+            return full as! Output
+        }
+        let count = meta.load(fromByteOffset: 8, as: Int.self)
+        let substringMeta = unsafeBitCast(Substring.self, to: UnsafeRawPointer.self)
+        let optionalSubstringMeta = unsafeBitCast(Optional<Substring>.self, to: UnsafeRawPointer.self)
+        var elementTypes: [UnsafeRawPointer] = []
+        var offsets: [Int] = []
+        elementTypes.reserveCapacity(count)
+        offsets.reserveCapacity(count)
+        for index in 0..<count {
+            let elementType = meta.load(fromByteOffset: 24 + index * 16, as: UnsafeRawPointer.self)
+            guard elementType == substringMeta || elementType == optionalSubstringMeta else {
+                return full as! Output
+            }
+            elementTypes.append(elementType)
+            offsets.append(meta.load(fromByteOffset: 32 + index * 16, as: Int.self))
+        }
+        let dst = UnsafeMutablePointer<Output>.allocate(capacity: 1)
+        let raw = UnsafeMutableRawPointer(dst)
+        let empty = full[full.startIndex..<full.startIndex]
+        for index in 0..<count {
+            let capture: Substring? = index == 0 ? full : (index - 1 < captures.count ? captures[index - 1] : nil)
+            let slot = raw.advanced(by: offsets[index])
+            if elementTypes[index] == substringMeta {
+                slot.assumingMemoryBound(to: Substring.self).initialize(to: capture ?? empty)
+            } else {
+                slot.assumingMemoryBound(to: Substring?.self).initialize(to: capture)
+            }
+        }
+        return dst.move()
     }
 
     @usableFromInline internal func _match<S: StringProtocol>(in string: S, whole: Bool) throws -> Match? {
@@ -156,17 +157,15 @@ extension Regex.Match {
 
 extension Regex where Output == AnyRegexOutput {
     public init(_ pattern: String) throws {
-        let body = _encoreRegexBody(pattern)
-        _ = try NSRegularExpression(pattern: body, options: [])
-        self._pattern = body
+        _ = try NSRegularExpression(pattern: pattern, options: [])
+        self._pattern = pattern
     }
 }
 
 extension Regex {
     public init(_ pattern: String, as outputType: Output.Type = Output.self) throws {
-        let body = _encoreRegexBody(pattern)
-        _ = try NSRegularExpression(pattern: body, options: [])
-        self._pattern = body
+        _ = try NSRegularExpression(pattern: pattern, options: [])
+        self._pattern = pattern
     }
 
     public init(verbatim verbatimString: String) {
