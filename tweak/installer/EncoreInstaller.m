@@ -9,9 +9,12 @@
 #import "../Capabilities.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
+#include <fcntl.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
+#include <sqlite3.h>
+#include <sys/param.h>
 #include <unistd.h>
 
 // The newest version whose apps iOS 16 and 17 can decrypt: apps that require iOS 26 come only with newer FairPlay data.
@@ -163,6 +166,8 @@ static NSURLRequest *withStoreVersion(NSURLRequest *request) {
     return copy;
 }
 
+// The version has to be the device's own (AMSDevice), not only what the purchase says: with pull request 134, which changed only the requests for
+// purchases and updates, the App Store refused every app for iOS 18 ("requires iOS 18.0 or later"; Strava, 28 December).
 static void hookStore(void) {
     dlopen("/System/Library/PrivateFrameworks/AppleMediaServices.framework/AppleMediaServices", RTLD_LAZY);
     Class device = object_getClass(objc_getClass("AMSDevice")), session = objc_getClass("AMSURLSession");
@@ -188,6 +193,47 @@ static void hookStore(void) {
         __block IMP old = NULL;
         old = hook(session, sel_getName(s), ^id(id self, NSURLRequest *request) {
             return ((id (*)(id, SEL, id))old)(self, s, withStoreVersion(request));
+        });
+    }
+}
+
+// ------------------------------------------------------------------------------------------------- list of updates
+
+// appstored keeps the updates it was given, and tells Apple that those are installed. Apple then has nothing newer to send, and what it does not
+// send stays: after the switch was turned off, updates for iOS 18 were offered for good, however often the list was asked for. So the ones that wait
+// are forgotten when the version that Apple is told has changed. Not those that are being installed (another state), nor what was installed (1).
+static int forgetUpdates(const char *path) {
+    sqlite3 *db = NULL; int forgotten = -1;
+    if (sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK) {
+        sqlite3_busy_timeout(db, 3000);
+        for (NSString *table in @[@"app_updates", @"mapi_app_update"]) {        // the second has what the newer kind of request brings
+            NSString *sql = [NSString stringWithFormat:@"DELETE FROM %@ WHERE update_state = 0", table];
+            if (sqlite3_exec(db, sql.UTF8String, NULL, NULL, NULL) == SQLITE_OK) forgotten = MAX(forgotten, 0) + sqlite3_changes(db);
+        }
+    }
+    sqlite3_close(db);
+    return forgotten;                   // -1: it is not the one with the updates
+}
+static void forgetOldUpdates(void) {
+    NSString *const key = @"EncoreLiteListVersion", *now = storeVersion() ?: sRealVersion;
+    @synchronized (key) {
+        if (!now.length || [[NSUserDefaults.standardUserDefaults stringForKey:key] isEqual:now]) return;
+        int forgotten = -1; char path[MAXPATHLEN];
+        // Its folder has a different name on every phone, but appstored has it open.
+        for (int fd = 3; fd < 512 && forgotten < 0; fd++)
+            if (!fcntl(fd, F_GETPATH, path) && strstr(path, "/Persistence/") && !strcmp(path + strlen(path) - 3, ".db")) forgotten = forgetUpdates(path);
+        os_log(OS_LOG_DEFAULT, "EncoreInstaller: the store is told iOS %{public}@ now, %d waiting updates forgotten", now, forgotten);
+        if (forgotten >= 0) [NSUserDefaults.standardUserDefaults setObject:now forKey:key];
+    }
+}
+// Whoever asks for a new list: the App Store the first, the control app the second.
+static void hookUpdates(void) {
+    for (NSArray<NSString *> *place in @[@[@"UpdatesService", @"reloadFromServerWithReplyHandler:"], @[@"SoftwareUpdateListener", @"reloadFromServerWithCompletionBlock:"]]) {
+        SEL s = NSSelectorFromString(place[1]);
+        __block IMP old = NULL;
+        old = hook(NSClassFromString(place[0]), sel_getName(s), ^(id self, id reply) {
+            @autoreleasepool { forgetOldUpdates(); }
+            ((void (*)(id, SEL, id))old)(self, s, reply);
         });
     }
 }
@@ -288,7 +334,7 @@ __attribute__((constructor)) static void start(void) {
             return;
         }
         hookInstaller();
-        if (!strcmp(getprogname(), "appstored")) hookStore();
+        if (!strcmp(getprogname(), "appstored")) { hookStore(); hookUpdates(); }
         os_log(OS_LOG_DEFAULT, "EncoreInstaller: loaded in %{public}s", getprogname());
     }
 }

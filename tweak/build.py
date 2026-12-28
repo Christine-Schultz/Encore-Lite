@@ -47,6 +47,10 @@ COMPAT = '/usr/lib/EncoreApps16.dylib'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
 
 
+def version():
+    return next(line.split()[1] for line in (HERE / 'package/control').read_text().splitlines() if line.startswith('Version: '))
+
+
 def run(*args):
     subprocess.run([str(a) for a in args], check=True)
 
@@ -102,6 +106,11 @@ def data_files():
     split = ('shims/swift-darwin/errno.txt', 'shims/swift-darwin/stdio.txt', 'shims/swift-signal/reexports.txt')
     (data / 'split-overlays.txt').write_bytes(b''.join((ROOT / p).read_bytes() for p in split))
     return data
+
+
+def host(jailbreak):
+    """encore-patch for the tests on the Mac: as on a rootful jailbreak, and as on a rootless one (1)."""
+    run('clang++', '-std=c++17', '-fobjc-arc', '-DENCORE_JAILBREAK=%d' % jailbreak, *PATCHER, *FLAGS, '-o', OUT / 'host' / ('encore-patch' + '-rootless' * jailbreak))
 
 
 def side_by_side(library):
@@ -234,14 +243,15 @@ def main():
         sys.exit('usage: build.py [--host]')
     (OUT / 'host').mkdir(parents=True, exist_ok=True)
     if '--host' in sys.argv:
-        run('clang++', '-std=c++17', '-fobjc-arc', *PATCHER, *FLAGS, '-o', OUT / 'host/encore-patch')
+        with ThreadPoolExecutor(2) as pool:
+            list(pool.map(host, (0, 1)))
         return
     data = data_files()
     run('bash', str(ROOT / 'scripts/build_decrypt_helper.sh'))      # always: 0.4.0 and 0.4.1 had one whose source was never committed
     run('bash', str(ROOT / 'scripts/build_decrypt_helper.sh'), '--ios15')
     run('bash', str(HERE / 'app' / 'build_app.sh'))     # the Home Screen control app (one arm64 bundle for every package)
     with ThreadPoolExecutor() as pool:
-        host = pool.submit(run, 'clang++', '-std=c++17', '-fobjc-arc', *PATCHER, *FLAGS, '-o', OUT / 'host/encore-patch')
+        hosts = [pool.submit(host, number) for number in (0, 1)]
         built = {}
         for architecture, (number, root, _embeds, _system) in JAILBREAKS.items():
             minimum = 0x0f0600 if architecture == 'iphoneos-arm64e' else None
@@ -251,8 +261,8 @@ def main():
                             entitlements=HERE / 'patcher/entitlements.plist', minimum=minimum),
                 *(pool.submit(device, [HERE / folder / (name + '.m')], '%s/%s.dylib' % (architecture, name), '-dynamiclib', '-install_name',
                               '%s/%s%s.dylib' % (root, TWEAKS, name), *more, architectures=('arm64', 'arm64e'), minimum=minimum)
-                  for folder, name, more in (('installer', 'EncoreInstaller', ()), ('launch', 'EncoreLaunch', ()), ('cellular', 'EncoreCellular', ()), ('store', 'EncoreStore', (*kit, '-framework', 'QuartzCore')))))
-        host.result()
+                  for folder, name, more in (('installer', 'EncoreInstaller', ('-lsqlite3',)), ('launch', 'EncoreLaunch', ()), ('cellular', 'EncoreCellular', ()), ('store', 'EncoreStore', (*kit, '-framework', 'QuartzCore', '-DENCORE_VERSION="%s"' % version())))))
+        for one in hosts: one.result()
         for architecture, (patcher, installer, launch, cellular, store) in built.items():
             files = components(JAILBREAKS[architecture], patcher.result(), installer.result(), launch.result(), store.result(), cellular.result(), data)
             out = package(architecture, files)

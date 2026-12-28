@@ -8,6 +8,6 @@ remove)
     done
     case "$(uname -r)" in 21.*) ;; *) uicache -a 2>/dev/null ;; esac ;;
 purge)
-    rm -rf @STATE@ ;;
+    rm -rf @STATE@ @ROOT@/var/lib/encore-lite ;;
 esac
 exit 0

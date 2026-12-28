@@ -29,6 +29,8 @@ def main():
     jobs.append(('state', ['state.py']))
     jobs.append(('iOS 15', ['system15.py']))
     jobs.append(('iOS 15 fixture waiting', ['fixture_waiting.py']))
+    jobs.append(('update list', ['update_list.py']))
+    jobs.append(('IPA files', ['ipa_files.py']))
     jobs.append(('iOS 17', ['system17.py']))
     jobs += [('classic ' + app, ['classic_fixups.py', str(HERE.parents[1] / 'local/rewrite' / app / 'decrypted')])
              for app in ('com.airbnb.app', 'com.ubercab.UberClient', 'com.duolingo.DuolingoMobile', 'com.getdropbox.Dropbox')]

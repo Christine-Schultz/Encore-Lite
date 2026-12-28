@@ -59,7 +59,7 @@ def main():
                           '-install_name', '/' + TWEAKS + 'EncoreLaunch.dylib',
                           architectures=('arm64', 'arm64e'), minimum=0x0f0600)
     installer = build.device([ROOT / 'tweak/installer/EncoreInstaller.m'], 'ios15-test/EncoreInstaller.dylib', '-dynamiclib',
-                             '-install_name', '/' + TWEAKS + 'EncoreInstaller.dylib',
+                             '-install_name', '/' + TWEAKS + 'EncoreInstaller.dylib', '-lsqlite3',
                              architectures=('arm64', 'arm64e'), minimum=0x0f0600)
     for binary in (patcher, launch, installer, HELPER):
         imports = subprocess.check_output(['nm', '-u', str(binary)], text=True)
