@@ -356,7 +356,7 @@ static RewriteSettings settingsFrom(NSString *data, NSString *compatLibrary) {
 static NSString *adapterOf(const RewriteSettings &s) {
     CC_SHA256_CTX c; CC_SHA256_Init(&c);
     auto add = [&](const std::string &t) { CC_SHA256_Update(&c, t.c_str(), (CC_LONG)t.size() + 1); };
-    add(kEmbeds ? "13" : "12");               // the rules in rewrite.cpp: count up when they change
+    add(kEmbeds ? "14" : "13");               // the rules in rewrite.cpp: count up when they change
     for (auto *names : {&s.compatExports, &s.forced, &s.splitOverlaySymbols, &s.catalog}) {
         for (auto &n : std::set<std::string>(names->begin(), names->end())) add(n);
         add("");
@@ -474,6 +474,30 @@ static void keep(Change &c, NSString *folder) {
     writeFile(c.stored, c.data.data(), c.data.size(), nullptr); Bytes().swap(c.data);
 }
 
+// The programs of an app and every library in it that they load by themselves, directly or through another. The others are only loaded when the
+// app asks for them: one of ChatGPT's 400 is, for a feature few have, and an iPhone 8 could not decrypt it (issue 154).
+static std::set<std::string> loadedAtLaunch(NSString *app) {
+    std::map<std::string, std::vector<std::string>> loads, named; std::vector<std::string> next;
+    for (NSString *rel in filesBelow(app)) @autoreleasepool {
+        NSString *path = [app stringByAppendingPathComponent:rel];
+        if (!looksLikeMacho(path)) continue;
+        int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW); Bytes d(32);
+        bool read = fd >= 0 && pread(fd, d.data(), 32, 0) == 32;
+        if (read) { uint32_t size; memcpy(&size, d.data() + 20, 4); read = size < (16 << 20); if (read) { d.resize(32 + size); read = pread(fd, d.data() + 32, size, 32) == (ssize_t)size; } }
+        if (fd >= 0) close(fd);
+        const std::string name = rel.UTF8String; uint32_t kind = 0; if (read) memcpy(&kind, d.data() + 12, 4);
+        if (read) loads[name] = encore_loads(d);
+        named[rel.lastPathComponent.UTF8String].push_back(name);
+        if (!read || kind == 2) next.push_back(name);       // MH_EXECUTE: the app itself and its extensions
+    }
+    std::set<std::string> out(next.begin(), next.end());
+    while (!next.empty()) {
+        const std::string one = next.back(); next.pop_back();
+        for (auto &path : loads[one]) if (path[0] == '@') for (auto &file : named[path.substr(path.rfind('/') + 1)]) if (out.insert(file).second) next.push_back(file);
+    }
+    return out;
+}
+
 // The files of an app that change, by relative path. With `embedded`, the binaries load this package's libraries from the app, and
 // it receives the install names of those that have to be there. `again`: the app was patched before, maybe by an older version.
 // `folder`: where to write the changed files at once, or nil to have them in memory. It can be the app itself, if it is a copy.
@@ -484,7 +508,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
         changes.push_back({rel, std::move(data), signing});
         if (folder) keep(changes.back(), folder);
     };
-    NSArray *widgets = widgetExtensions(app);
+    NSArray *widgets = widgetExtensions(app); std::set<std::string> atLaunch;
     for (NSString *rel in filesBelow(app)) @autoreleasepool {
         if (isEmbedded(rel)) continue;          // ours: embed() puts them there
         NSString *path = [app stringByAppendingPathComponent:rel];
@@ -497,7 +521,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
         if (!looksLikeMacho(path)) continue;
         bool widget = false; for (NSString *w in widgets) widget |= [rel hasPrefix:w];
         RewriteReport report; bool present = false, prepared = false; Signing signing;
-        report.collectStandIns = verbose && [rel containsString:@".appex/"];
+        report.collectStandIns = verbose;
         auto prepare = [&] {
             Bytes image = encore_present_libraries(readFile(path), exports, present);
             if (again) {                        // the rewriter knows the libraries by their usual names
@@ -517,6 +541,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
             if (embedded) out = moveEmbedded(std::move(out), rel, *embedded);
             if (verbose) say(@"  %@: %d redirected, %d weak, %d stand-ins", rel, report.redirected, report.weakened, report.standIns);
             for (const auto &name : report.standInNames) say(@"    stand-in: %s", name.c_str());
+            for (const auto &name : report.missingNames) say(@"    nothing provides: %s", name.c_str());
             changed(rel, std::move(out), signing);
         } catch (const std::runtime_error &e) {
             if (verbose) say(@"  %@: left as it is (%s)", rel, e.what());
@@ -525,8 +550,11 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
             // is fine there: it was not re-signed, so iOS still decrypts it at runtime as the App Store delivered it. Only one
             // we must edit but cannot read (still encrypted) is fatal, and an extension is skipped rather than blocking the whole app.
             if (encore_is_encrypted(original) && [rel rangeOfString:@".appex/"].location == NSNotFound
-                    && (encore_needs_rewrite(original, settings, found, exports) || (embedded && encore_requires(original, embeddedPaths(rel)))))
-                fail(@"%@ is still encrypted", rel);
+                    && (encore_needs_rewrite(original, settings, found, exports) || (embedded && encore_requires(original, embeddedPaths(rel))))) {
+                if (atLaunch.empty()) atLaunch = loadedAtLaunch(app);
+                if (atLaunch.count(rel.UTF8String)) fail(@"%@ is still encrypted", rel);
+                say(@"  %@: the app opens without it, what needs it will not work", rel);
+            }
             // Left as it is, but what it loads from this package is not at the system's path.
             if (embedded && !encore_is_encrypted(original)) {
                 std::set<std::string> moved; signing = signingFor(original); Bytes out = moveEmbedded(std::move(original), rel, moved);
@@ -825,9 +853,21 @@ static void writeSigned(std::vector<Change> &changes, NSString *folder) {
 //   working.plist   what is being done at the moment
 //   result.plist    how its last requests ended, by app
 //   decrypting.log  what the helper says while it decrypts an app
+// On a rootless jailbreak that is a folder of root's, and on some phones the app is not let in: it said "Looking for apps" forever (issue 143). So these
+// files are in the jailbreak's own folder too, where it looks if it has to (stateFile in EncoreLite.m).
+static NSString *const kShared = ENCORE_JAILBREAK == ENCORE_ROOTLESS ? jailbreakPath(@"/var/lib/encore-lite") : nil;
+static void share(NSString *name) {
+    if (!kShared) return;
+    NSString *to = [kShared stringByAppendingPathComponent:name]; NSData *data = [NSData dataWithContentsOfFile:[kState stringByAppendingPathComponent:name]];
+    if (!data) { unlink(to.fileSystemRepresentation); return; }
+    if (mkdir(kShared.fileSystemRepresentation, 0755) && errno != EEXIST) return;
+    chmod(kShared.fileSystemRepresentation, 0755);
+    if ([data writeToFile:to atomically:YES]) chmod(to.fileSystemRepresentation, 0644);
+}
 static void tell(NSString *name, id contents) {
     NSString *path = [kState stringByAppendingPathComponent:name];
     if ([contents writeToFile:path atomically:YES]) chmod(path.fileSystemRepresentation, 0644);
+    share(name);
 }
 struct Working {
     NSString *identifier;
@@ -835,7 +875,7 @@ struct Working {
     void setStep(NSString *step) const {
         tell(@"working.plist", @{@"id": identifier, @"step": step, @"pid": @(getpid()), @"stepStarted": NSDate.date});
     }
-    ~Working() { unlink([kState stringByAppendingPathComponent:@"working.plist"].fileSystemRepresentation); }
+    ~Working() { unlink([kState stringByAppendingPathComponent:@"working.plist"].fileSystemRepresentation); share(@"working.plist"); }
 };
 
 // Rewrites a patched app for this version of the package. Its programs are decrypted already, and until the new files are all
@@ -1034,7 +1074,7 @@ static void patchApp(const App &a, bool settle = false) {
         if (kEmbeds && !a.decrypted) for (NSString *rel in storeLibraries(a, changing)) @autoreleasepool {
             Bytes plain = readFile([copy stringByAppendingPathComponent:rel]);
             if (!encore_is_encrypted(plain)) { say(@"  %@: signed again", rel); Signing s = signingFor(plain); changes.push_back({rel, std::move(plain), s}); keep(changes.back(), copy); continue; }
-            if (signsEverything() && !settle) fail(@"%@ is still encrypted", rel);
+            if (signsEverything() && !settle && loadedAtLaunch(copy).count(rel.UTF8String)) fail(@"%@ is still encrypted", rel);
             say(@"  %@: still encrypted", rel); unsettled++;
         }
 
@@ -1404,6 +1444,7 @@ static void publish(const std::vector<App> &apps, NSArray *skipped, NSDictionary
     [@{@"left": left, @"failed": failed, @"waits": waits} writeToFile:kLaunchState atomically:YES];
     chmod(kLaunchState.fileSystemRepresentation, 0644);
     [names writeToFile:statePath(@"names.plist") atomically:YES];       // of what is installed, for the list in the control app
+    for (NSString *name in @[@"names.plist", @"failures.plist", @"skip.plist", @"versions.plist"]) share(name);
     report();
 }
 static void publishNow() {
@@ -1428,6 +1469,7 @@ static NSString *separately(const App &a, NSString *what) {
     unlink(reason.fileSystemRepresentation);
     if (!status) return said;
     unlink(statePath(@"working.plist").fileSystemRepresentation);              // an ended one could not remove it
+    share(@"working.plist");
     for (NSString *name in [NSFileManager.defaultManager contentsOfDirectoryAtPath:kWork error:nil])        // what an ended one left
         if ([name hasPrefix:@"encore-patch-"]) remove([kWork stringByAppendingPathComponent:name]);
     if (said.length) fail(@"%@", said);
@@ -1800,6 +1842,7 @@ static void noteSeen(time_t began, const std::string &state) {
 static bool nothingNew() {
     struct stat st; time_t began = 0; std::string line;
     // Without a list the control app is waiting for one, and without the folder of requests it cannot ask.
+    if (kShared && access([kShared stringByAppendingPathComponent:@"status.plist"].fileSystemRepresentation, F_OK)) return false;
     if (access(statePath(@"status.plist").fileSystemRepresentation, F_OK) || lstat(kChoices.fileSystemRepresentation, &st) || !S_ISDIR(st.st_mode) || requests().count) return false;
     std::ifstream in(statePath(@"seen").fileSystemRepresentation);
     if (!in || !std::getline(in, line) || !(began = (time_t)atoll(line.c_str()))) return false;
