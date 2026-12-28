@@ -277,11 +277,35 @@ static void refresh(void) {
     for (UIView *button in buttons.allObjects) [button setNeedsLayout];
 }
 
+// The App Store tells accessibility what a button shows, each time that changes. While an app is on its way that is a circle, which is drawn with the
+// image that has the cloud at other times: such a button is left alone.
+static const char kBusy;
+static void noteBusy(Class offer) {
+    SEL text = sel_registerName("accessibilityShowText:"), cloud = sel_registerName("accessibilityShowRedownload");
+    SEL loading = sel_registerName("accessibilityShowLoading"), progress = sel_registerName("accessibilityShowProgress:");
+    for (NSValue *one in @[[NSValue valueWithPointer:text], [NSValue valueWithPointer:cloud], [NSValue valueWithPointer:loading], [NSValue valueWithPointer:progress]])
+        if (!class_getInstanceMethod(offer, one.pointerValue)) { os_log(OS_LOG_DEFAULT, "EncoreStore: the buttons do not say what they show"); return; }
+    void (^note)(UIView *, BOOL) = ^(UIView *button, BOOL busy) {
+        if ([objc_getAssociatedObject(button, &kBusy) boolValue] == busy) return;
+        objc_setAssociatedObject(button, &kBusy, @(busy), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        [button setNeedsLayout];
+    };
+    for (NSNumber *busy in @[@NO, @YES]) {
+        SEL plain = busy.boolValue ? loading : cloud; Method m = class_getInstanceMethod(offer, plain); void (*old)(id, SEL) = (void (*)(id, SEL))method_getImplementation(m);
+        method_setImplementation(m, imp_implementationWithBlock(^(UIView *button) { old(button, plain); note(button, busy.boolValue); }));
+    }
+    Method m = class_getInstanceMethod(offer, text); void (*oldText)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(m);
+    method_setImplementation(m, imp_implementationWithBlock(^(UIView *button, id shown) { oldText(button, text, shown); note(button, NO); }));
+    m = class_getInstanceMethod(offer, progress); void (*oldProgress)(id, SEL, double) = (void (*)(id, SEL, double))method_getImplementation(m);
+    method_setImplementation(m, imp_implementationWithBlock(^(UIView *button, double part) { oldProgress(button, progress, part); note(button, YES); }));
+}
+
 static IMP origLayout;
 static void hookedLayout(UIView *self, SEL _cmd) {
     [buttons addObject:self];
     restore(stateOf(self, NO));
     ((void (*)(id, SEL))origLayout)(self, _cmd);
+    if ([objc_getAssociatedObject(self, &kBusy) boolValue]) return;
     UILabel *title = titleOf(self);
     UIImageView *cloud = title ? nil : cloudOf(self);
     NSString *text = title.text, *name = appNameNearButton(self);
@@ -360,6 +384,7 @@ static void begin(void) {
         readInstalledApps();
         [NSNotificationCenter.defaultCenter addObserverForName:UIApplicationWillEnterForegroundNotification object:nil queue:NSOperationQueue.mainQueue
                                                     usingBlock:^(NSNotification *note) { refresh(); reloadUpdates(); }];
+        noteBusy(offer);
         Method lay = class_getInstanceMethod(offer, @selector(layoutSubviews));
         if (lay) origLayout = method_setImplementation(lay, (IMP)hookedLayout);
         os_log(OS_LOG_DEFAULT, "EncoreStore: loaded (decrypt.day=%d, spoofOff=%d)", (int)ELDecryptDay(), (int)(access(kSpoofOff.fileSystemRepresentation, F_OK) == 0));
