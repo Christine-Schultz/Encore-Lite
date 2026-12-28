@@ -1,0 +1,193 @@
+diff --git a/cmd/account.go b/cmd/account.go
+index 238faf6..9425b84 100644
+--- a/cmd/account.go
++++ b/cmd/account.go
+@@ -6,10 +6,30 @@ import (
+ 	"fmt"
+ 	"io"
+ 	"os"
++	"strconv"
+ 
+ 	"github.com/majd/hermes/internal/storeaccount"
+ )
+ 
++// acquireSession reuses the device's existing StoreServices login when the
++// HERMES_TOKEN env var is set (device-token reuse), else logs in interactively.
++func acquireSession(ctx context.Context, progress io.Writer, machineID []byte) (*storeaccount.Session, error) {
++	token := os.Getenv("HERMES_TOKEN")
++	if token == "" {
++		return loginRuntimeAccount(ctx, progress, machineID)
++	}
++	dsid, err := strconv.ParseUint(os.Getenv("HERMES_DSID"), 10, 64)
++	if err != nil {
++		return nil, fmt.Errorf("HERMES_DSID is not a valid account id: %w", err)
++	}
++	session, err := storeaccount.SessionFromValues(dsid, []byte(token), os.Getenv("HERMES_STOREFRONT"), os.Getenv("HERMES_POD"))
++	if err != nil {
++		return nil, fmt.Errorf("build session from supplied device credentials: %w", err)
++	}
++	_, _ = fmt.Fprintln(progress, "using supplied device StoreServices session")
++	return session, nil
++}
++
+ type accountLogin func(context.Context, string, []byte, string, []byte) (*storeaccount.Session, error)
+ 
+ func loginRuntimeAccount(ctx context.Context, progress io.Writer, machineID []byte) (*storeaccount.Session, error) {
+diff --git a/cmd/decrypt.go b/cmd/decrypt.go
+index 8ee6836..8b14ef3 100644
+--- a/cmd/decrypt.go
++++ b/cmd/decrypt.go
+@@ -32,7 +32,7 @@ func decryptPackage(ctx context.Context, progress io.Writer, ipaPath string, opt
+ 	if err != nil || found {
+ 		return result, err
+ 	}
+-	session, err := loginRuntimeAccount(ctx, progress, machineID)
++	session, err := acquireSession(ctx, progress, machineID)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+@@ -51,14 +51,15 @@ func provisionAndDecrypt(ctx context.Context, progress io.Writer, inputPath, out
+ 		return nil, err
+ 	}
+ 	defer clear(sidb)
++	// Cache the SIDB as soon as provisioning succeeds, before decryption, so a
++	// later decrypt failure does not force the expensive re-provisioning.
++	if _, cacheErr := runtimefairplay.SaveCachedState(session.DSID(), machineID, sidb); cacheErr != nil {
++		_, _ = fmt.Fprintf(progress, "warning: could not cache SIDB: %v\n", cacheErr)
++	}
+ 	result, err := decryptWithSIDB(ctx, progress, inputPath, outputPath, sidb, machineID)
+ 	if err != nil {
+ 		return nil, err
+ 	}
+-	_, cacheErr := runtimefairplay.SaveCachedState(session.DSID(), machineID, sidb)
+-	if cacheErr != nil {
+-		_, _ = fmt.Fprintf(progress, "warning: decrypted successfully but could not cache SIDB: %v\n", cacheErr)
+-	}
+ 	return result, nil
+ }
+ 
+diff --git a/internal/macosfairplay/fairplay/files.go b/internal/macosfairplay/fairplay/files.go
+index 1220035..a59345d 100644
+--- a/internal/macosfairplay/fairplay/files.go
++++ b/internal/macosfairplay/fairplay/files.go
+@@ -11,7 +11,7 @@ import (
+ )
+ 
+ func checkPlatform() error {
+-	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" {
++	if runtime.GOOS != "darwin" && runtime.GOOS != "linux" && runtime.GOOS != "ios" {
+ 		return fmt.Errorf("FairPlay decryption is supported only on macOS and Linux; private-state permission validation is unavailable on %s", runtime.GOOS)
+ 	}
+ 	return nil
+diff --git a/internal/macosfairplay/runtime/runtime_state.go b/internal/macosfairplay/runtime/runtime_state.go
+index 3d17020..8b4fbe6 100644
+--- a/internal/macosfairplay/runtime/runtime_state.go
++++ b/internal/macosfairplay/runtime/runtime_state.go
+@@ -3,6 +3,7 @@ package macosruntime
+ import (
+ 	"archive/zip"
+ 	"context"
++	"encoding/binary"
+ 	"errors"
+ 	"fmt"
+ 	"io"
+@@ -204,12 +205,17 @@ func readIPALicenses(files map[string]*zip.File, members []string) ([]ipaLicense
+ 			clear(sinf)
+ 			continue
+ 		}
+-		seen[selector] = true
+ 		keyName, keyFile, err := readAdjacentKeyFile(files, member)
++		if errors.Is(err, errUnencryptedBinary) {
++			// Do not claim the selector: a later binary sharing it may be encrypted.
++			clear(sinf)
++			continue
++		}
+ 		if err != nil {
+ 			clear(sinf)
+ 			return nil, err
+ 		}
++		seen[selector] = true
+ 		licenses = append(licenses, ipaLicense{
+ 			sinfName: path.Base(member), sinf: sinf, keyName: keyName, keyFile: keyFile, selector: selector,
+ 		})
+@@ -234,8 +240,13 @@ func readSINFMember(file *zip.File) ([]byte, fairplay.SINFSelector, error) {
+ 	return sinf, selector, nil
+ }
+ 
++// errUnencryptedBinary signals that a SINF-bearing binary carries only stub
++// keyfiles, i.e. it is not actually FairPlay-encrypted and has nothing to decrypt.
++var errUnencryptedBinary = errors.New("binary is not FairPlay-encrypted")
++
+ func readAdjacentKeyFile(files map[string]*zip.File, member string) (string, []byte, error) {
+ 	base := strings.TrimSuffix(member, path.Ext(member))
++	sawStub := false
+ 	for _, suffix := range []string{".v5.supf", ".supf", ".v4.supp", ".supp"} {
+ 		name := base + suffix
+ 		if files[name] == nil {
+@@ -245,11 +256,66 @@ func readAdjacentKeyFile(files map[string]*zip.File, member string) (string, []b
+ 		if err != nil {
+ 			return "", nil, fmt.Errorf("read signed keyfile %s: %w", name, err)
+ 		}
++		// Unencrypted binaries (and binaries encrypted with a different FairPlay
++		// version) still ship empty/stub keyfiles; skip them and keep looking.
++		if isStubKeyFile(keyFile) {
++			clear(keyFile)
++			sawStub = true
++			continue
++		}
+ 		return path.Base(name), keyFile, nil
+ 	}
++	if sawStub {
++		return "", nil, errUnencryptedBinary
++	}
+ 	return "", nil, fmt.Errorf("IPA has no signed keyfile adjacent to %s", member)
+ }
+ 
++// isStubKeyFile reports whether a signed keyfile carries no real page keys.
++func isStubKeyFile(data []byte) bool {
++	if len(data) == 0 {
++		return true
++	}
++	switch data[0] {
++	case 3, 5:
++		return isStubV5SUPF(data)
++	case 1, 4:
++		return isStubV4SUPP(data)
++	}
++	return false
++}
++
++// isStubV5SUPF reports whether a v3/v5 class keyfile's first architecture has
++// zero length (no page keys).
++func isStubV5SUPF(data []byte) bool {
++	if len(data) < 16 {
++		return true
++	}
++	outerEnd := 8 + int(binary.BigEndian.Uint32(data[4:8]))
++	if outerEnd < 16 || outerEnd > len(data) {
++		return false
++	}
++	if binary.BigEndian.Uint32(data[8:12]) < 1 {
++		return false
++	}
++	return binary.BigEndian.Uint32(data[12:16]) == 0
++}
++
++// isStubV4SUPP reports whether a v1/v4 supp keyfile has zero page records.
++func isStubV4SUPP(data []byte) bool {
++	if len(data) < 12 {
++		return true
++	}
++	cursor := 4
++	if data[0] == 1 {
++		cursor += 20
++	}
++	if len(data)-cursor < 4 {
++		return true
++	}
++	return binary.BigEndian.Uint32(data[cursor:cursor+4]) == 0
++}
++
+ func readZipMember(file *zip.File, limit int64) ([]byte, error) {
+ 	if file == nil {
+ 		return nil, os.ErrNotExist
