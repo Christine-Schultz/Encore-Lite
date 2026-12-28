@@ -445,6 +445,10 @@ On the device, test20 showed the Menu bottom bar normally across repeated
 opens, so the earlier disappearance was transient or timing-sensitive and no
 shared shim change was made for it. The test20 package SHA-256 is
 `42998abf32cc1bb23f58fe3d589e084f699c49f617efb00af0db03f7d5357049`.
+`0.5.5-ios15test21` packages the first iOS 17/18 API library (20,534 exports)
+with package SHA-256
+`5b3eebeef08de892f0e5a705d72174b9ab4af80f9ff7c1219e85ac8d00f06a13`; it has
+not been installed or validated on the device.
 The first iOS 17/18 API porting pass (WP0 and WP2) reconnects the shared
 type-name decoder to the iOS 15 library, enables `JobPriority` (reading the
 flags byte at offset 8 in the executor job), and enables `EncoreNewer`,
