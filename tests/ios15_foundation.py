@@ -91,9 +91,21 @@ class UrlTrialTests(unittest.TestCase):
         symbols = set((Path(__file__).resolve().parents[1] / 'shims/mobile/foundation.txt').read_text().split())
         for symbol in ('_$s10Foundation3URLV13DirectoryHintOMa',
                        '_$s10Foundation3URLV13DirectoryHintO02isC0yA2EmFWC',
+                       '_$s10Foundation3URLV8filePath13directoryHint10relativeToACSS_AC09DirectoryF0OACSgtcfC',
+                       '_$s10Foundation3URLV6append10queryItemsySayAA12URLQueryItemVG_tF',
+                       '_$s10Foundation3URLV9appending10queryItemsACSayAA12URLQueryItemVG_tF',
                        '_$s10Foundation3URLV9appending9component13directoryHintACx_AC09DirectoryF0OtSyRzlF',
                        '_$s10Foundation3URLV6append4path13directoryHintyx_AC09DirectoryF0OtSyRzlF'):
             self.assertIn(symbol, symbols)
+
+    def test_clock16_symbols_are_built(self):
+        root = Path(__file__).resolve().parents[1]
+        build = (root / 'scripts/build_missing.py').read_text()
+        self.assertIn('Clock16.swift', build)
+        clock = (root / 'shims/older15/runtime/Clock16.swift').read_text()
+        for decl in ('public protocol Clock<Duration>', 'public protocol InstantProtocol<Duration>',
+                     'public struct ContinuousClock', 'extension Duration: DurationProtocol'):
+            self.assertIn(decl, clock)
 
     def test_locale_measurement_symbols_are_exported(self):
         symbols = set((Path(__file__).resolve().parents[1] / 'shims/mobile/foundation.txt').read_text().split())

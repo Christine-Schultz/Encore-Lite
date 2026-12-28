@@ -28,6 +28,37 @@ extension URL {
         }
     }
 
+    public init(filePath path: String, directoryHint: URL.EncoreFoundationSeam::DirectoryHint = .inferFromPath, relativeTo base: URL? = nil) {
+        let isDirectory: Bool
+        switch directoryHint {
+        case .isDirectory:
+            isDirectory = true
+        case .notDirectory:
+            isDirectory = false
+        case .checkFileSystem:
+            var flag: ObjCBool = false
+            if FileManager.default.fileExists(atPath: path, isDirectory: &flag) {
+                isDirectory = flag.boolValue
+            } else {
+                isDirectory = path.hasSuffix("/")
+            }
+        case .inferFromPath:
+            isDirectory = path.hasSuffix("/")
+        }
+        let ns = NSURL(fileURLWithPath: path, isDirectory: isDirectory, relativeTo: base)
+        self = ns as URL
+    }
+
+    public func appending(queryItems: [URLQueryItem]) -> URL {
+        guard !queryItems.isEmpty, var components = URLComponents(url: self, resolvingAgainstBaseURL: true) else { return self }
+        components.queryItems = (components.queryItems ?? []) + queryItems
+        return components.url ?? self
+    }
+
+    public mutating func append(queryItems: [URLQueryItem]) {
+        self = appending(queryItems: queryItems)
+    }
+
     private func _encoreAppending<S: StringProtocol>(_ component: S, directoryHint: URL.EncoreFoundationSeam::DirectoryHint) -> URL {
         let value = String(component)
         return appendingPathComponent(value, isDirectory: _encoreIsDirectory(directoryHint, component: value))

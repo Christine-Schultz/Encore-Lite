@@ -324,7 +324,8 @@ def compile_objects(work, modern=False, ios15=False):
                 run(['-Onone' if a == '-O' else a for a in swift] + desk + checks_off
                     + ['-suppress-warnings', '-module-name', 'EncoreDuration',
                        '-Xfrontend', '-module-abi-name', '-Xfrontend', 'Swift',
-                       '-emit-object', ROOT / 'shims/older15/runtime/Duration16.swift', '-o', 'Duration.o'])
+                       '-emit-object', ROOT / 'shims/older15/runtime/Duration16.swift',
+                       ROOT / 'shims/older15/runtime/Clock16.swift', '-o', 'Duration.o'])
             objects.append(work / 'Duration.o')
             pending.append(compilers.submit(duration))
         sw('EncoreStoreKitMore', ['storeui/StoreKitMore.swift'], 'storekit-more.o', 'StoreKit', extra=checks_off + overlay_off)
