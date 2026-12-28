@@ -107,6 +107,17 @@ class UrlTrialTests(unittest.TestCase):
                      'public struct ContinuousClock', 'extension Duration: DurationProtocol'):
             self.assertIn(decl, clock)
 
+    def test_string_processing_shim_is_built(self):
+        root = Path(__file__).resolve().parents[1]
+        build = (root / 'scripts/build_missing.py').read_text()
+        self.assertIn('StringProcessing16.swift', build)
+        self.assertIn("'_StringProcessing'", build)
+        source = (root / 'shims/older15/runtime/StringProcessing16.swift').read_text()
+        for decl in ('public protocol RegexComponent<RegexOutput>', 'public struct Regex<Output>',
+                     'public func wholeMatch(in string: Substring)', 'public func firstMatch(in string: String)',
+                     'dynamicMember keyPath: KeyPath<Output, T>', 'extension Collection'):
+            self.assertIn(decl, source)
+
     def test_locale_measurement_symbols_are_exported(self):
         symbols = set((Path(__file__).resolve().parents[1] / 'shims/mobile/foundation.txt').read_text().split())
         for symbol in ('_$s10Foundation6LocaleV17MeasurementSystemV2eeoiySbAE_AEtFZ',

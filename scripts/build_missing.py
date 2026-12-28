@@ -328,6 +328,13 @@ def compile_objects(work, modern=False, ios15=False):
                        ROOT / 'shims/older15/runtime/Clock16.swift', '-o', 'Duration.o'])
             objects.append(work / 'Duration.o')
             pending.append(compilers.submit(duration))
+            def string_processing():
+                run(['-Onone' if a == '-O' else a for a in swift] + desk + checks_off
+                    + ['-suppress-warnings', '-D', 'ENCORE_IOS15', '-module-name', 'EncoreStringProcessing',
+                       '-Xfrontend', '-module-abi-name', '-Xfrontend', '_StringProcessing',
+                       '-emit-object', ROOT / 'shims/older15/runtime/StringProcessing16.swift', '-o', 'StringProcessing.o'])
+            objects.append(work / 'StringProcessing.o')
+            pending.append(compilers.submit(string_processing))
         sw('EncoreStoreKitMore', ['storeui/StoreKitMore.swift'], 'storekit-more.o', 'StoreKit', extra=checks_off + overlay_off)
         c('swiftui/Symbols.s', clang + desk, False, name='swiftui-symbols.o')
         c('swiftui/Styles.s', clang + desk, False, name='swiftui-styles.o')
