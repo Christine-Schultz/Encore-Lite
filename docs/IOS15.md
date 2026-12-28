@@ -376,10 +376,18 @@ symbols strongly bound to the compat library. The library builds for iOS
 minos 15.6 (SHA-256 `0a914809e4a5e0f5a2a949000c2638af4169fe3c4d23db7c0567feeb6c2a2c67`,
 18387 exports), and the ordinary iOS 16 build also succeeds (SHA-256
 `3396a0844857a01779634cda04a112ded44f38f2a83d285d4dd8c30befdf500a`,
-21002 exports). Test11 needs device validation of display tests, the
-resolution test, Done dismissal, navigation, GPS, lifecycle and restore. If
-AIDA64 remains unstable, restore it and remove the exact trial entry before
-ending. Amazon 27.21.2 remains disabled. Later enable and verify the remaining
-shared package features for 15.6 (control app, export, widgets, App Store
-installer hooks and decryption), and run the full unified package build where
-the iOS 17 reference inputs are available.
+21002 exports). On test11, AIDA64's display and resolution tests open, but
+every My Device category button pushes a page with only a back button (blank
+body), and Diagnostics > GPS stays on "Waiting for GPS" after location access
+is allowed. `0.5.5-ios15test12` makes the navigation destination registry an
+observable `@StateObject` injected into each navigation stack host, so a pushed
+value resolves its registered destination after the stack updates. Test12 also
+carries temporary CoreLocation call logging for the GPS screen; the library
+still passes `check_lite_ios15.py` with zero missing imports and minos 15.6.
+Test12 needs device validation of My Device detail pages, GPS readings, Done
+dismissal, navigation, lifecycle and restore. If AIDA64 remains unstable,
+restore it and remove the exact trial entry before ending. Amazon 27.21.2
+remains disabled. Later enable and verify the remaining shared package
+features for 15.6 (control app, export, widgets, App Store installer hooks and
+decryption), and run the full unified package build where the iOS 17 reference
+inputs are available.
