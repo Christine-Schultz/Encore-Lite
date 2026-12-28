@@ -431,6 +431,13 @@ encodings for all generated UIKit stand-ins, with regression coverage in
 (SHA-256 `6f2095e9e8ab78aa9e70137d874fceba2ec79b76b28ddaaf81363337ad8dadcd`,
 18389 exports); the test17 package SHA-256 is
 `2a96ebd27e5ab2e057aa9678af66af02b01d637a506f39dcf97249d8afd88132`.
+A temporary Amazon Menu bottom-tab-bar diagnostic build, `0.5.5-ios15test18`, hooks
+UIKit visibility callbacks and writes `Documents/encore-diag.log` in the
+patched app; its library SHA-256 is
+`6e14a4d3bbbde9dd974090a2e8c24b512f7c793350c0f69abaf7cbfffa481a07` and its
+package SHA-256 is
+`375fae711cf270d6902b04bb61911c170717bbac2ff9347047d7840d355fb8a9`. Remove
+the diagnostic hooks before shipping the final fix.
 Later enable and verify the remaining shared package features for 15.6
 (control app, export, widgets, App Store installer hooks and decryption), and
 run the full unified package build where the iOS 17 reference inputs are

@@ -375,6 +375,7 @@ def compile_objects(work, modern=False, ios15=False):
         c('../older16/Later.c', cdesk, False)
         if ios15:
             c('../older15/runtime/WidgetFamily.c', cdesk, False)
+            c('../older15/runtime/UIKitDiag.m')
         c('../older16/MusicError.s', clang + desk, False)
 
     # ---- iOS 17 to 18.4: single functions, also part of the package's EncoreGaps (tweak/helpers) -------------------
