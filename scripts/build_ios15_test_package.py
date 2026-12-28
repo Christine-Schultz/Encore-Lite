@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/ios15-test'
 LIBRARY = ROOT / 'build/ios15/19G71/compat/EncoreApps16.dylib'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
-TEST_REVISION = 36
+TEST_REVISION = 37
 
 
 def base_version():

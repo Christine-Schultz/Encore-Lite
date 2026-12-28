@@ -1,6 +1,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include <dlfcn.h>
@@ -734,6 +735,115 @@ static void enc_log_enter_lookup(const char *name, size_t len, const char *tname
     close(fd);
 }
 
+// Temporary metadata diagnostics for the iOS 15.6 launch crash investigation.
+static void enc_diag(const char *fmt, ...) {
+    int fd = enc_open_fail_log();
+    if (fd < 0) return;
+    char buf[768];
+    va_list ap; va_start(ap, fmt); vsnprintf(buf, sizeof buf, fmt, ap); va_end(ap);
+    dprintf(fd, "[%d] diag %s\n", getpid(), buf);
+    close(fd);
+}
+
+static const char *enc_img(const void *p, Dl_info *di) {
+    if (!p || !dladdr(p, di) || !di->dli_fname) return "?";
+    const char *b = strrchr(di->dli_fname, '/');
+    return b ? b + 1 : di->dli_fname;
+}
+
+static const char *enc_desc_name(const void *desc, char *buf, size_t size) {
+    if (!desc) return "?";
+    int32_t off = *(const int32_t *)((const char *)desc + 8);
+    const char *name = (const char *)desc + 8 + off;
+    snprintf(buf, size, "%.*s", (int)size - 1, name);
+    return buf;
+}
+
+typedef void *(*enc_getkeypath_fn)(const void *, const void *);
+static enc_getkeypath_fn enc_orig_getkeypath;
+static int enc_keypath_budget = 800;
+static void *enc_diag_getkeypath(const void *pattern, const void *arguments) {
+    void *r = enc_orig_getkeypath(pattern, arguments);
+    Dl_info pi = {0}, ri = {0};
+    int in_image = r && dladdr(r, &ri);
+    if (in_image || enc_keypath_budget > 0) {
+        if (enc_keypath_budget > 0) enc_keypath_budget--;
+        enc_diag("keypath pattern=%s+0x%lx result=%p%s%s+0x%lx", enc_img(pattern, &pi),
+                 (unsigned long)((const char *)pattern - (const char *)pi.dli_fbase), r,
+                 in_image ? " image=" : "", in_image ? enc_img(r, &ri) : "",
+                 in_image ? (unsigned long)((const char *)r - (const char *)ri.dli_fbase) : 0UL);
+    }
+    return r;
+}
+
+typedef void (*enc_initstruct_fn)(void *, uintptr_t, size_t, const void *const *, uint32_t *);
+static enc_initstruct_fn enc_orig_initstruct;
+static int enc_initstruct_budget = 400;
+static void enc_diag_initstruct(void *structType, uintptr_t flags, size_t numFields,
+                                const void *const *fieldTypes, uint32_t *fieldOffsets) {
+    enc_orig_initstruct(structType, flags, numFields, fieldTypes, fieldOffsets);
+    int overlap = numFields > 0 && fieldOffsets[0] != 0;
+    for (size_t i = 0; i < numFields && !overlap; i++)
+        for (size_t j = i + 1; j < numFields; j++)
+            if (fieldOffsets[i] == fieldOffsets[j]) { overlap = 1; break; }
+    if (overlap || enc_initstruct_budget > 0) {
+        if (enc_initstruct_budget > 0) enc_initstruct_budget--;
+        Dl_info mi = {0};
+        const void *desc = *(const void *const *)((const char *)structType + 8);
+        char dname[96] = "?";
+        enc_desc_name(desc, dname, sizeof dname);
+        char offs[128] = ""; size_t used = 0;
+        for (size_t i = 0; i < numFields && used + 24 < sizeof offs; i++)
+            used += (size_t)snprintf(offs + used, sizeof offs - used, "%s%u", i ? "," : "", fieldOffsets[i]);
+        char sizes[128] = ""; used = 0;
+        for (size_t i = 0; i < numFields && used + 24 < sizeof sizes; i++)
+            used += (size_t)snprintf(sizes + used, sizeof sizes - used, "%s%llu",
+                                     i ? "," : "", (unsigned long long)*(const uint64_t *)fieldTypes[i]);
+        enc_diag("initstruct%s name=%s meta=%s+0x%lx flags=0x%lx n=%zu offs=[%s] sizes=[%s]",
+                 overlap ? " OVERLAP" : "", dname, enc_img(structType, &mi),
+                 (unsigned long)((const char *)structType - (const char *)mi.dli_fbase),
+                 (unsigned long)flags, numFields, offs, sizes);
+    }
+}
+
+typedef struct { const void *value; size_t state; } enc_mdresp;
+typedef enc_mdresp (*enc_singleton_fn)(size_t, const void *);
+static enc_singleton_fn enc_orig_singleton;
+static int enc_singleton_budget = 250;
+static enc_mdresp enc_diag_singleton(size_t request, const void *desc) {
+    enc_mdresp r = enc_orig_singleton(request, desc);
+    if (enc_singleton_budget > 0) {
+        enc_singleton_budget--;
+        Dl_info di = {0};
+        char dname[96] = "?";
+        enc_desc_name(desc, dname, sizeof dname);
+        const void *meta = r.value;
+        unsigned f0 = 0, f1 = 0, f2 = 0, f3 = 0;
+        if (meta) {
+            f0 = *(const uint32_t *)((const char *)meta + 0x10);
+            f1 = *(const uint32_t *)((const char *)meta + 0x14);
+            f2 = *(const uint32_t *)((const char *)meta + 0x18);
+            f3 = *(const uint32_t *)((const char *)meta + 0x1c);
+        }
+        enc_diag("singleton name=%s desc=%s+0x%lx meta=%p state=%zu offs=[%u,%u,%u,%u]",
+                 dname, enc_img(desc, &di), (unsigned long)((const char *)desc - (const char *)di.dli_fbase),
+                 meta, r.state, f0, f1, f2, f3);
+    }
+    return r;
+}
+
+__attribute__((constructor))
+static void enc_install_metadata_diag(void) {
+    EncoreHookFunction hook = encoreHookFunction();
+    if (!hook) return;
+    void *kp = old_sym("swift_getKeyPath");
+    if (kp) hook(kp, (void *)enc_diag_getkeypath, (void **)&enc_orig_getkeypath);
+    void *is = old_sym("swift_initStructMetadata");
+    if (is) hook(is, (void *)enc_diag_initstruct, (void **)&enc_orig_initstruct);
+    void *sg = old_sym("swift_getSingletonMetadata");
+    if (sg) hook(sg, (void *)enc_diag_singleton, (void **)&enc_orig_singleton);
+}
+
 static int enc_hook_seen;
 
 static enc_type_lookup enc_hook_type_by_name(size_t request, const char *name, size_t len, const void *const *args,
@@ -849,6 +959,17 @@ const void *swift_getTypeByMangledNameInContext2(const char *name, size_t len, c
     size_t tlen = len;
     const char *tname = encore_translate_mangled(name, len, &tlen);
     const void *result = fn ? fn(tname, tlen, ctx, args) : NULL;
+    static int diag_budget = 600;
+    if (diag_budget > 0) {
+        diag_budget--;
+        Dl_info ni = {0}, ri = {0};
+        int in_image = result && dladdr(result, &ri);
+        uintptr_t kind = result ? *(const uintptr_t *)result : 0;
+        enc_diag("ctx2 name=%s+0x%lx len=%zu result=%p kind=0x%lx%s%s+0x%lx", enc_img(name, &ni),
+                 (unsigned long)(name - (const char *)ni.dli_fbase), len, result, (unsigned long)kind,
+                 in_image ? " image=" : "", in_image ? enc_img(result, &ri) : "",
+                 in_image ? (unsigned long)((const char *)result - (const char *)ri.dli_fbase) : 0UL);
+    }
     if (!result) {
         enc_note_failed_name(name, len, tname != name);
         struct enc_retry r = {fn, tname, tlen, ctx, args};
