@@ -440,9 +440,10 @@ that recursion and adds screen/flags/hidden probes; its library SHA-256 is
 package SHA-256 is
 `01f99788cfe4751c7dbc0002b53df2e66c47e78626e0ff6ad16e1c29ad79af33`.
 The Menu bottom bar appeared normally once on test19; `0.5.5-ios15test20`
-removes the diagnostic hooks again and repackages the clean test17 library
-to determine whether the earlier disappearance was transient or timing
-sensitive. Its package SHA-256 is
+removed the diagnostic hooks again and repackaged the clean test17 library.
+On the device, test20 showed the Menu bottom bar normally across repeated
+opens, so the earlier disappearance was transient or timing-sensitive and no
+shared shim change was made for it. The test20 package SHA-256 is
 `42998abf32cc1bb23f58fe3d589e084f699c49f617efb00af0db03f7d5357049`.
 Later enable and verify the remaining shared package features for 15.6
 (control app, export, widgets, App Store installer hooks and decryption), and
