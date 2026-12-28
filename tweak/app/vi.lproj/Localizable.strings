@@ -34,6 +34,7 @@
 "apps.retry" = "\nSẽ tự động thử lại.";
 "apps.open" = "Mở";
 "apps.patch" = "Vá";
+"apps.patchAnyway" = "Vẫn vá";
 "apps.libraries" = "Cài lại thư viện";
 "apps.update" = "Cập nhật bản vá";
 "apps.restore" = "Khôi phục bản App Store";

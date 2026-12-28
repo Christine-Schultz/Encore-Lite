@@ -57,7 +57,26 @@ static BOOL openApp(NSString *identifier) {
     id workspace = ((id (*)(id, SEL))objc_msgSend)(NSClassFromString(@"LSApplicationWorkspace"), NSSelectorFromString(@"defaultWorkspace"));
     return ((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, NSSelectorFromString(@"openApplicationWithBundleID:"), identifier);
 }
-static NSString *stateFile(NSString *name) { return [stateFolder() stringByAppendingPathComponent:name]; }
+// encore-patch keeps the lists in the jailbreak's own folder as well (share in patcher/main.mm), for a phone that does not let this app into root's.
+static NSString *stateFile(NSString *name) {
+    NSString *path = [stateFolder() stringByAppendingPathComponent:name];
+    if (rootless() && access(path.fileSystemRepresentation, R_OK) && errno != ENOENT) {
+        NSString *shared = [jailbreakPath(@"/var/lib/encore-lite") stringByAppendingPathComponent:name];
+        if (!access(shared.fileSystemRepresentation, R_OK)) return shared;
+    }
+    return path;
+}
+// Why the state folder cannot be read: what is said about each folder on the way to it. Empty if it can.
+static NSString *stateAccess(void) {
+    if (!access(stateFolder().fileSystemRepresentation, R_OK | X_OK) || errno == ENOENT) return @"";
+    NSMutableString *out = [NSMutableString stringWithFormat:@"State folder: %s\n", strerror(errno)]; NSString *path = @"/";
+    for (NSString *part in stateFolder().pathComponents) {
+        path = [path stringByAppendingPathComponent:part]; struct stat st;
+        if (lstat(path.fileSystemRepresentation, &st)) [out appendFormat:@"  %@: %s\n", path, strerror(errno)];
+        else [out appendFormat:@"  %@: %o, owner %d:%d\n", path, st.st_mode, st.st_uid, st.st_gid];
+    }
+    return out;
+}
 static NSArray<NSString *> *logFiles(void) { return @[jailbreakPath(@"/var/log/encore-patch.log"), jailbreakPath(@"/var/log/encore-decrypt.log")]; }
 
 static NSString *packageVersion(void) {
@@ -361,6 +380,7 @@ static NSURL *exportLogs(void) {
         if (data) [zip add:[folder stringByAppendingPathComponent:path.lastPathComponent] data:data];
     };
     for (NSString *path in logFiles()) add(path, @"logs");
+    [summary appendString:stateAccess()];
     add(@"/private/var/tmp/encore-launch.plist", @"state");
     add(stateFile(@"decrypting.log"), @"logs");
     for (NSString *name in @[@"status.plist", @"working.plist", @"result.plist", @"failures.plist", @"skip.plist"]) add(stateFile(name), @"state");
@@ -871,7 +891,7 @@ static UIImage *iconOf(NSString *identifier) {
 static NSString *const kNewerChanged = @"EncoreNewerChanged";
 static NSComparisonResult compareVersions(NSString *one, NSString *two) {
     NSArray<NSString *> *a = [one componentsSeparatedByString:@"."], *b = [two componentsSeparatedByString:@"."];
-    for (NSUInteger i = 0; i < 3; i++) {
+    for (NSUInteger i = 0; i < MAX(a.count, b.count); i++) {
         const NSInteger x = i < a.count ? a[i].integerValue : 0, y = i < b.count ? b[i].integerValue : 0;
         if (x != y) return x < y ? NSOrderedAscending : NSOrderedDescending;
     }
@@ -888,11 +908,12 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
 - (void)load:(BOOL)again;
 @end
 @implementation NewerVersions { NSArray<NSDictionary *> *_apps; NSDate *_when; NSObject *_run; }
-// Without what was updated since: the daemon's list lags behind.
+// Without what was updated since: the daemon's list lags behind. Muse calls itself 21.0.0, and the App Store the same one 21.0.
 - (NSArray<NSDictionary *> *)apps {
     NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")];
     return [_apps filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *app, NSDictionary *bindings) {
-        return ![text(notes[app[@"id"]][@"now"][@"version"]) isEqual:app[@"version"]];
+        NSString *now = text(notes[app[@"id"]][@"now"][@"version"]);
+        return !now.length || compareVersions(now, app[@"version"]) != NSOrderedSame;
     }]];
 }
 + (instancetype)shared { static NewerVersions *one; static dispatch_once_t once; dispatch_once(&once, ^{ one = [self new]; }); return one; }
