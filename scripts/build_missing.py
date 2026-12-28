@@ -246,7 +246,7 @@ def compile_objects(work, modern=False, ios15=False):
                            'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'MoreAPI', 'Later', 'AnimatorModifiers',
                            'GestureRepresentable']
         if ios15:
-            swiftui_sources += ['Ios16', 'Ios15ToolbarBridge', 'Ios15OverlayPreference', 'Ios15GeometryAction']
+            swiftui_sources += ['Ios16', 'Ios15ToolbarBridge', 'Ios15OverlayPreference', 'Ios15GeometryAction', 'Ios15Presentation']
         sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in swiftui_sources], 'swiftui.o', 'SwiftUI')
         if ios15:
             # _ConditionalContent's iOS 16 ToolbarContent conformance is absent on iOS 15. Compile a stand-in with the
