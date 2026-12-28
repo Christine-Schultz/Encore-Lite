@@ -25,7 +25,7 @@ With 0.5.0, the package described here, on a virtual iPhone 15 with iOS 17.3 (Ro
 - These open and stay open: Brave, Buffer, ChatGPT, Claude, Dropbox, Gemini, Grok Bot, Halide, Lumo, Perplexity, SoundCloud, Uber, Waypoint and
   Yours. Without the patch Claude, Dropbox and SoundCloud end at launch (`libswiftSynchronization.dylib` is missing). Nobody was signed in.
 - Of 19 open source apps that require iOS 26 or 27, SoundOne, Tsumigeya and Magpie Remote open. The others count on Liquid Glass and other parts of
-  iOS 26, which the library for iOS 16 does not have either. Since 0.6.0 the one for iOS 17 has the most used of them: see "Apps from an IPA file" in
+  iOS 26, which the library for iOS 16 does not have either. Since 0.5.6 the one for iOS 17 has the most used of them: see "Apps from an IPA file" in
   [TWEAK.md](TWEAK.md). Those apps were not tried again with it.
 - An exported Claude opens after it was signed again.
 - "Previous Versions" notes an update, an app that needs no patch is listed as such, and widgets get 100 MB instead of 30.
