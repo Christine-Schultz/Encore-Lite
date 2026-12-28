@@ -47,9 +47,14 @@ private let encoreGPRequest: @convention(c) (AnyObject, Selector) -> Void = { ob
         unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> Void).self)(obj, sel)
     }
 }
+private func encoreGPProviderState(_ object: AnyObject?) -> String {
+    guard let object else { return "nil" }
+    let words = Unmanaged.passUnretained(object).toOpaque().assumingMemoryBound(to: UInt.self)
+    return "onEvent=\(words[1]) ctx=\(words[2]) manager=\(words[3]) flags=\(words[4])"
+}
 private let encoreGPStart: @convention(c) (AnyObject, Selector) -> Void = { obj, sel in
     let manager = obj as? CLLocationManager
-    encoreGPSLog("startUpdatingLocation auth=\(manager?.authorizationStatus.rawValue ?? -1) delegate=\(manager?.delegate.map { String(describing: type(of: $0)) } ?? "nil")")
+    encoreGPSLog("startUpdatingLocation auth=\(manager?.authorizationStatus.rawValue ?? -1) delegate=\(manager?.delegate.map { String(describing: type(of: $0)) } ?? "nil") state=\(encoreGPProviderState(manager?.delegate))")
     if let imp = encoreGPStartIMP {
         unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> Void).self)(obj, sel)
     }
@@ -61,14 +66,14 @@ private let encoreGPStop: @convention(c) (AnyObject, Selector) -> Void = { obj, 
     }
 }
 private let encoreGPAuth: @convention(c) (AnyObject, Selector, AnyObject) -> Void = { obj, sel, manager in
-    encoreGPSLog("provider didChangeAuthorization managerAuth=\((manager as? CLLocationManager)?.authorizationStatus.rawValue ?? -1)")
+    encoreGPSLog("provider didChangeAuthorization managerAuth=\((manager as? CLLocationManager)?.authorizationStatus.rawValue ?? -1) state=\(encoreGPProviderState(obj))")
     if let imp = encoreGPAuthIMP {
         unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject) -> Void).self)(obj, sel, manager)
     }
     encoreGPSLog("provider didChangeAuthorization returned")
 }
 private let encoreGPUpdate: @convention(c) (AnyObject, Selector, AnyObject, NSArray) -> Void = { obj, sel, manager, locations in
-    encoreGPSLog("provider didUpdateLocations count=\(locations.count)")
+    encoreGPSLog("provider didUpdateLocations count=\(locations.count) state=\(encoreGPProviderState(obj))")
     if let imp = encoreGPUpdateIMP {
         unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject, NSArray) -> Void).self)(obj, sel, manager, locations)
     }
@@ -142,6 +147,7 @@ final class EncoreNavigationRegistry: ObservableObject {
     func register<D: Hashable, C: View>(_ type: D.Type, destination: @escaping (D) -> C) {
         let key = ObjectIdentifier(type)
         let existed = builders[key] != nil
+        if !existed { encoreGPSLog("nav register \(type)") }
         builders[key] = { value in AnyView(destination(value as! D)) }
         // A pushed stack can already be looking for its destination during the first layout pass.
         if !existed {
@@ -199,10 +205,14 @@ private struct EncoreNavigationStackHost<Root: View>: View {
     }
 
     var body: some View {
+        let count = pathCount()
+        let element = depth > 0 ? pathElement(depth - 1) : nil
+        let found = element.flatMap { registry.destination(for: $0) }
+        let _ = (depth > 0 || count > 0) ? encoreGPSLog("nav host depth=\(depth) count=\(count) element=\(element.map { String(describing: type(of: $0)) } ?? "nil") dest=\(found != nil) registry=\(ObjectIdentifier(registry))") : ()
         Group {
             if depth == 0 {
                 root.background(linkView)
-            } else if let element = pathElement(depth - 1), let destination = registry.destination(for: element) {
+            } else if let element = element, let destination = found ?? registry.destination(for: element) {
                 destination.background(linkView)
             } else {
                 EmptyView().background(linkView)
