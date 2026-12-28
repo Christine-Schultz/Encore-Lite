@@ -16,7 +16,7 @@ OUT = ROOT / 'build/ios15-test'
 LIBRARY = ROOT / 'build/ios15/19G71/compat/EncoreApps16.dylib'
 HELPER = ROOT / 'build/ios15/19G71/decrypt/ipadecrypt-helper-arm64'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
-TEST_REVISION = 42
+TEST_REVISION = 43
 
 
 def base_version():
