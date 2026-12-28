@@ -1,6 +1,6 @@
 #pragma once
-// Which half of Encore Lite a phone uses. The hooks, encore-patch and the control app are built once and are the same everywhere: what differs
-// between iOS 16 and 17 is in ios16/system.h and ios17/system.h, and each has its own libraries. Nobody who uses it has to know.
+// Which part of Encore Lite a phone uses. The hooks, encore-patch and the control app are built once and are the same everywhere: what differs
+// between iOS 15.6, 16 and 17 is in ios15/system.h, ios16/system.h and ios17/system.h, and each has its own libraries. Nobody who uses it has to know.
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>

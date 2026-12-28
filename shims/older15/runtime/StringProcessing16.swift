@@ -223,7 +223,6 @@ extension Collection where Element: Equatable {
                 pieceStart = matchEnd
                 splits += 1
                 index = matchEnd
-                // consume one separator element? no: matchEnd already after separator
                 continue
             }
             index = self.index(after: index)

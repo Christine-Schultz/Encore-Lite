@@ -7,7 +7,7 @@ Output: build/tweak/dev.px86.encore-lite_<version>_<architecture>.deb. The archi
 for, not which chip: iphoneos-arm is rootful, iphoneos-arm64 rootless and iphoneos-arm64e RootHide. No Apple files go in;
 components() lists everything.
 
-One package for iOS 16 and 17.0 to 17.3: ios16/ and ios17/ have what is for one of them, and everything else here is shared.
+One package for iOS 15.6 (RootHide), iOS 16 and 17.0 to 17.3: ios15/, ios16/ and ios17/ have what is for one of them, and everything else here is shared.
 """
 import hashlib
 import io
@@ -139,7 +139,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
         **ios16.programs(embeds, side_by_side), **ios17.programs(embeds),
         **(ios15.programs(embeds, side_by_side) if number == 2 else {}),
         'usr/bin/encore-patch': patcher,
-        'usr/libexec/encore-lite/decrypt': build / 'decrypt/ipadecrypt-helper-arm64',
+        'usr/libexec/encore-lite/decrypt': build / ('ios15/19G71/decrypt/ipadecrypt-helper-arm64' if number == 2 else 'decrypt/ipadecrypt-helper-arm64'),
         'usr/libexec/encore-lite/widget-memory': outside_the_sandbox(widgets) if number == 2 else widgets,
         TWEAKS + 'EncoreInstaller.dylib': installer,
         TWEAKS + 'EncoreLaunch.dylib': launch,
@@ -238,6 +238,7 @@ def main():
         return
     data = data_files()
     run('bash', str(ROOT / 'scripts/build_decrypt_helper.sh'))      # always: 0.4.0 and 0.4.1 had one whose source was never committed
+    run('bash', str(ROOT / 'scripts/build_decrypt_helper.sh'), '--ios15')
     run('bash', str(HERE / 'app' / 'build_app.sh'))     # the Home Screen control app (one arm64 bundle for every package)
     with ThreadPoolExecutor() as pool:
         host = pool.submit(run, 'clang++', '-std=c++17', '-fobjc-arc', *PATCHER, *FLAGS, '-o', OUT / 'host/encore-patch')

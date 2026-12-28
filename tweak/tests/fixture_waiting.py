@@ -50,16 +50,15 @@ with tempfile.TemporaryDirectory() as folder:
     unpatched = app('u', fixture, macho())
     patched = app('p', fixture, macho(load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'))
     unrelated = app('x', 'com.example.unrelated', macho())
-    newer = app('n', 'com.example.encrypted-newer', macho(built=17, encrypted=1), minimum='17.0')
-    trial = app('a', 'com.amazon.Amazon', macho(built=16), minimum='16.0', version='910926.0')
-    trial_patched = app('ap', 'com.amazon.Amazon', macho(built=16, load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'),
-                        minimum='16.0', version='910926.0')
-    trial_other = app('ao', 'com.amazon.Amazon', macho(built=16), minimum='16.0', version='910927.0')
-    old_trial = app('d', 'com.finalwire.aida64', macho(built=16), minimum='16.0', version='1117')
-    github = app('g', 'com.github.stormbreaker.prod', macho(built=17), minimum='17.0', version='213042097')
-    soundcloud = app('s', 'com.soundcloud.TouchApp', macho(built=18), minimum='18.5', version='1263155')
-    trial_failed = work / 'trial-failed.plist'
-    trial_failed.write_bytes(plistlib.dumps({'left': [str(trial)], 'failed': {str(trial): 'why'}}))
+    encrypted_newer = app('n', 'com.example.encrypted', macho(built=17, encrypted=1), minimum='17.0')
+    app16 = app('a', 'com.example.app16', macho(built=16), minimum='16.0', version='1')
+    app16_patched = app('ap', 'com.example.app16', macho(built=16, load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'),
+                        minimum='16.0', version='1')
+    app16_other = app('ao', 'com.example.app16', macho(built=16), minimum='16.0', version='2')
+    app17 = app('g', 'com.example.app17', macho(built=17), minimum='17.0', version='1')
+    app18 = app('s', 'com.example.app18', macho(built=18), minimum='18.5', version='1')
+    app16_failed = work / 'app16-failed.plist'
+    app16_failed.write_bytes(plistlib.dumps({'left': [str(app16)], 'failed': {str(app16): 'why'}}))
     empty = work / 'empty.plist'
     empty.write_bytes(plistlib.dumps({'left': [], 'failed': {}}))
     left = work / 'left.plist'
@@ -68,9 +67,9 @@ with tempfile.TemporaryDirectory() as folder:
     failed.write_bytes(plistlib.dumps({'left': [str(unpatched)], 'failed': {str(unpatched): 'why'}}))
     failed_patched = work / 'failed-patched.plist'
     failed_patched.write_bytes(plistlib.dumps({'left': [], 'failed': {str(patched): 'stale'}}))
-    stale = work / 'stale.plist'
-    stale.write_bytes(plistlib.dumps({'left': [str(newer)], 'waits': [str(newer), str(unrelated)],
-                                      'failed': {str(newer): 'should not stay', str(unrelated): 'nor this'}}))
+    mixed_failed = work / 'mixed-failed.plist'
+    mixed_failed.write_bytes(plistlib.dumps({'left': [str(encrypted_newer)], 'waits': [str(encrypted_newer), str(unrelated)],
+                                             'failed': {str(encrypted_newer): 'why', str(unrelated): 'ignored'}}))
     marks = work / 'marks'
     marks.mkdir()
     cases = [
@@ -80,20 +79,19 @@ with tempfile.TemporaryDirectory() as folder:
         ('failed fixture', failed, unpatched, '2'),
         ('patched fixture with stale failure', failed_patched, patched, '0'),
         ('unrelated', empty, unrelated, '0'),
-        ('unrelated with stale records', stale, unrelated, '0'),
-        ('encrypted newer', empty, newer, '1'),
-        ('encrypted newer with stale records', stale, newer, '0'),
-        ('pending newer app', empty, trial, '1'),
-        ('patched newer app', empty, trial_patched, '0'),
-        ('other version of newer app', empty, trial_other, '1'),
-        ('failed newer app', trial_failed, trial, '2'),
-        ('failed record only for that path', trial_failed, trial_other, '1'),
-        ('previously unlisted newer app', empty, old_trial, '1'),
-        ('GitHub iOS 17 app', empty, github, '1'),
-        ('SoundCloud iOS 18.5 app', empty, soundcloud, '1'),
+        ('unrelated with stale records', mixed_failed, unrelated, '0'),
+        ('encrypted newer', empty, encrypted_newer, '1'),
+        ('failed encrypted newer', mixed_failed, encrypted_newer, '2'),
+        ('pending iOS 16 app', empty, app16, '1'),
+        ('patched iOS 16 app', empty, app16_patched, '0'),
+        ('other version of iOS 16 app', empty, app16_other, '1'),
+        ('failed iOS 16 app', app16_failed, app16, '2'),
+        ('failed record only for that path', app16_failed, app16_other, '1'),
+        ('pending iOS 17 app', empty, app17, '1'),
+        ('pending iOS 18.5 app', empty, app18, '1'),
         ('missing state still holds fixture', work / 'none.plist', unpatched, '1'),
     ]
     for label, state, path, want in cases:
         got = subprocess.check_output([work / 'waits', str(state), str(marks), str(path)], text=True).strip()
         assert got == want, (label, got, want)
-    print('%d fixture launch-gating cases passed' % len(cases))
+    print('%d iOS 15 launch-gating cases passed' % len(cases))

@@ -246,24 +246,20 @@ def isolated(phone):
     quiet(phone, 'iOS 15 after unrelated apps')
 
 
-def trialPolicy(phone):
-    """iOS 15.6 lists every third-party app regardless of bundle identifier or version, without touching the files."""
+def allApps(phone):
+    """iOS 15.6 lists every third-party app regardless of bundle identifier or version, without touching its files."""
     phone.more = {'ENCORE_TEST_IOS': '15.6'}
     patched = '@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'
     fixture = phone.app('F', identifier=FIXTURE, minimum='15.6', encrypted=False, load=patched)
-    trial = phone.app('A', identifier='com.amazon.Amazon', minimum='16.0', encrypted=False, load=patched,
-                      version='910926.0')
-    wrong = phone.app('W', identifier='com.amazon.Amazon', minimum='16.0', encrypted=False, load=patched,
-                      version='910927.0')
-    aida = phone.app('D', identifier='com.finalwire.aida64', minimum='16.0', encrypted=False, load=patched,
-                     version='1117')
+    first = phone.app('A', identifier='com.example.first', minimum='16.0', encrypted=False, load=patched, version='1')
+    second = phone.app('B', identifier='com.example.second', minimum='17.0', encrypted=False, load=patched, version='2')
     unrelated = phone.app('U', identifier='com.example.unrelated', minimum='16.0', encrypted=False, load=patched)
-    before = {p: snapshot(p) for p in (fixture, trial, wrong, aida, unrelated)}
-    whole(phone, 'iOS 15 trial policy')
-    assert phone.listed() == {FIXTURE, 'com.amazon.Amazon', 'com.finalwire.aida64', 'com.example.unrelated'}, phone.listed()
+    before = {p: snapshot(p) for p in (fixture, first, second, unrelated)}
+    whole(phone, 'iOS 15 all apps')
+    assert phone.listed() == {FIXTURE, 'com.example.first', 'com.example.second', 'com.example.unrelated'}, phone.listed()
     assert all(snapshot(p) == before[p] for p in before), 'listing changed an app'
     status = {a['id']: a for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}
-    assert set(status) == {FIXTURE, 'com.amazon.Amazon', 'com.finalwire.aida64', 'com.example.unrelated'}, status
+    assert set(status) == {FIXTURE, 'com.example.first', 'com.example.second', 'com.example.unrelated'}, status
     quiet(phone, 'iOS 15 after listing all apps')
 
 
@@ -288,7 +284,7 @@ def exportBlocked(phone):
 
 def main():
     cases = [(c, '16') for c in (anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (nowhere, late, arrival, anyway)]
-    cases += [(c, '15.6') for c in (isolated, trialPolicy, exportBlocked)]
+    cases += [(c, '15.6') for c in (isolated, allApps, exportBlocked)]
 
     def one(case):
         with tempfile.TemporaryDirectory(prefix='encore-state') as d:

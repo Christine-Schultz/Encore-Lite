@@ -1,6 +1,6 @@
 // Foundation seam: the iOS 16 locale component types on top of iOS 15.6's Locale.
-// Identifiers follow swift-foundation's FoundationEssentials/Locale definitions. ICU is not
-// called: identifiers are kept as BCP 47 strings and split for languageCode/script.
+// Identifiers follow swift-foundation's FoundationEssentials/Locale definitions; expansion and
+// minimization use ICU.
 import Foundation
 
 extension Locale {

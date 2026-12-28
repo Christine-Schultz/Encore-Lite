@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Build the RootHide test package for iOS 15.6 from this tree, without the iOS 16/17 reference inputs.
+"""Build an iOS 15.6 RootHide test package from this tree, without the iOS 16/17 reference inputs.
 
-Requires a Mac with Xcode command line tools, ldid, and the iOS 15.6 library from scripts/build_mobile.py --ios15.
-This is only a device test aid, not a release package; bump TEST_REVISION for each rebuild installed on a device.
+Requires a Mac with Xcode command line tools, ldid, and the iOS 15.6 libraries built under build/ios15/19G71/.
+This is a device test aid rather than the unified release package.
 """
+import argparse
 import hashlib
 import shutil
 import struct
@@ -16,7 +17,6 @@ OUT = ROOT / 'build/ios15-test'
 LIBRARY = ROOT / 'build/ios15/19G71/compat/EncoreApps16.dylib'
 HELPER = ROOT / 'build/ios15/19G71/decrypt/ipadecrypt-helper-arm64'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
-TEST_REVISION = 43
 
 
 def base_version():
@@ -27,6 +27,9 @@ def base_version():
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--revision', type=int, default=1, help='test suffix number (default: 1)')
+    args = parser.parse_args()
     for tool in ('xcrun', 'ldid'):
         if not shutil.which(tool):
             raise SystemExit('%s not found in PATH' % tool)
@@ -82,17 +85,19 @@ def main():
     }
     files.update({name: (source.read_bytes(), 0o755) for name, source in build.ios15.programs(True, build.side_by_side).items()})
     files.update({name: (source.read_bytes(), 0o644) for name, source in build.ios15.texts(True).items()})
-    version = '%s-ios15test%d' % (base_version(), TEST_REVISION)
+    version = '%s-ios15test%d' % (base_version(), args.revision)
     fill = lambda name: (ROOT / 'tweak/package' / name).read_text().replace('@ARCHITECTURE@', 'iphoneos-arm64e').replace(
         '@ROOT@', '').replace('@FIRMWARE@', '15.6').replace('@SYSTEMS@', 'iOS 15.6').replace('@DARWIN@', '21.6.*').replace(
         '@STATE@', '/var/lib/encore-lite').encode()
     size = sum(len(data) for data, _ in files.values()) // 1024
     control = (
         'Package: dev.px86.encore-lite\nName: Encore Lite\nVersion: %s\nArchitecture: iphoneos-arm64e\n'
-        'Section: Tweaks\nMaintainer: DokuroMitsukai\nAuthor: DokuroMitsukai\n'
-        'Depends: firmware (>= 15.6), firmware (<< 16.0), ldid, launchctl\n'
-        'Conflicts: dev.px86.encore-lite-fixture\n'
-        'Description: RootHide test package for iOS 15.6 shared patching, decryption, launch gating and App Store compatibility hooks.\n'
+        'Section: Tweaks\nMaintainer: px86 <68357832+px86-dev@users.noreply.github.com>\nAuthor: px86\n'
+        'Depends: firmware (>= 15.6), firmware (<< 16.0), ellekit (>= 1.2),'
+        ' ai.akemi.appsyncunified | xyz.cypwn.appsyncunified | net.angelxwind.appsyncunified | com.dao.appsyncunified,'
+        ' ldid, launchctl\n'
+        'Conflicts: dev.px86.encore-lite17\n'
+        'Description: Run App Store apps that need a newer iOS, up to iOS 18 (iOS 15.6 RootHide test build).\n'
         ' Not a release build.\n'
         'Installed-Size: %d\n' % (version, size))
     meta = {

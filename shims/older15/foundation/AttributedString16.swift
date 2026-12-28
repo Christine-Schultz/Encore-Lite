@@ -1,4 +1,4 @@
-// Foundation seam: iOS 16's AttributedString.AttributeRunBoundaries.
+// Foundation seam: iOS 16's AttributedStringKey default properties.
 import Foundation
 
 extension AttributedStringKey {

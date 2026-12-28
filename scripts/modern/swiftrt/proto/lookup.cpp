@@ -37,8 +37,6 @@ using namespace swift;
 using namespace swift::Demangle;
 
 extern "C" const char *encore_opaque_argument(const void *descriptor, unsigned index, size_t *length);
-extern "C" void encore_log_lookup_error(const char *name, size_t len, const char *reason);
-extern "C" void encore_log_lookup_detail(const char *text);
 struct TypeNameParts { const char *text; uintptr_t length; };
 extern "C" SWIFT_CC(swift) TypeNameParts swift_getTypeName(const Metadata *, bool qualified);
 extern "C" SWIFT_CC(swift) const Metadata *swift_getTypeByMangledNameInContext(const char *, size_t, const void *,
@@ -454,15 +452,6 @@ public:
           TypeNameParts name = swift_getTypeName(type.getMetadata(), true);
           os_log_error(OS_LOG_DEFAULT, "encore: %{public}.*s does not conform to %{public}s", (int)name.length, name.text,
                        protocol->Name.get());
-          Dl_info image = {};
-          const char *file = dladdr(context, &image) && image.dli_fname ? strrchr(image.dli_fname, '/') : nullptr;
-          long offset = file ? (long)((const char *)context - (const char *)image.dli_fbase) : 0;
-          char detail[1200];
-          snprintf(detail, sizeof detail,
-                   "conformance-fail context=%s+0x%lx param=%.*s protocol=%s subject=%.*s subject-ptr=%p", 
-                   file ? file + 1 : "?", offset, (int)req.getParam().size(), req.getParam().data(), protocol->Name.get(),
-                   (int)(name.length < 600 ? name.length : 600), name.text, (const void *)type.getMetadata());
-          encore_log_lookup_detail(detail);
           return TypeLookupError("missing required conformance");
         }
         keys.push_back(table);
@@ -917,7 +906,6 @@ encore_resolve_type_name(size_t request, const char *name, size_t len, const voi
   }
   if (type.isError() || !type.getType() || !type.getType().isMetadata()) {
     char *reason = type.isError() ? type.getError()->copyErrorString() : nullptr;
-    encore_log_lookup_error(name, len, reason ? reason : "no type");
     Dl_info image = {};
     const char *file = dladdr(name, &image) && image.dli_fname ? strrchr(image.dli_fname, '/') : nullptr;
     os_log_error(OS_LOG_DEFAULT, "encore: cannot resolve type name %{public}s+0x%lx (len %zu): %{public}s", file ? file + 1 : "?",

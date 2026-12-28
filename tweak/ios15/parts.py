@@ -1,4 +1,4 @@
-"""The experimental iOS 15.6 half for RootHide (built with the 19G71 reference inputs): the Lite library, its companion libraries and rewriter tables."""
+"""What the package has for iOS 15.6 only (RootHide): the Lite library, its companion libraries and rewriter tables."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]

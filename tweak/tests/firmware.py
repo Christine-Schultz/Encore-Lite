@@ -46,7 +46,7 @@ def check(architecture):
         for name, body, arg in (('postinst', postinst, 'configure'), ('postrm', postrm, 'remove')):
             old = subprocess.run(['/bin/sh', '-c', stubs + body, name, arg], env={'RELEASE': '21.6.0'},
                                  capture_output=True, text=True, check=True).stdout
-            assert 'killall' not in old and 'uicache' not in old, (name, old)
+            assert 'killall -9 installd' in old and 'killall -9 CommCenter' not in old and 'uicache' not in old, (name, old)
             if name == 'postinst':
                 loads = [line for line in old.splitlines() if line.startswith('launchctl load ')]
                 assert loads == ['launchctl load ' + job], loads

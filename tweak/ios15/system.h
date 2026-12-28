@@ -1,5 +1,5 @@
 #pragma once
-// iOS 15.6 only for now (verified on 19G71; the minor version is the gate): one library for the first RootHide target.
+// iOS 15.6 (RootHide): the iOS 15 Lite library and its companion libraries, with patching, decryption, launch gating and App Store hooks enabled.
 static const char *const kProvided15[] = {
     "/usr/lib/EncoreApps16.dylib", "/usr/lib/swift/libswiftObservation.dylib", "/usr/lib/swift/libswiftSynchronization.dylib",
     "/usr/lib/swift/libswift_errno.dylib", "/usr/lib/swift/libswift_stdio.dylib", "/usr/lib/swift/libswift_signal.dylib",

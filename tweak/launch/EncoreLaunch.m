@@ -18,24 +18,12 @@ static id get(id object, const char *name) {
     return [object respondsToSelector:s] ? ((id (*)(id, SEL))objc_msgSend)(object, s) : nil;
 }
 
-static void launchLog(NSString *message) {
-    if (NSProcessInfo.processInfo.operatingSystemVersion.majorVersion != 15) return;
-    NSData *data = [[message stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding];
-    int fd = open("/private/var/tmp/encore-launch.log", O_WRONLY | O_CREAT | O_APPEND, 0644);
-    if (fd >= 0) { (void)write(fd, data.bytes, data.length); close(fd); }
-}
-
 // Only when the method has the arguments it has on iOS 15.6, 16.7 and 17.3: another version may differ.
 static IMP hook(const char *cls, const char *name, const char *types, id block) {
     Method m = class_getInstanceMethod(objc_getClass(cls), sel_registerName(name));
     char plain[64] = {0}; size_t n = 0;                     // the encoding without the offsets
     for (const char *t = m ? method_getTypeEncoding(m) : ""; *t && n < sizeof plain - 1; t++) if (*t < '0' || *t > '9') plain[n++] = *t;
-    if (strcmp(plain, types)) {
-        launchLog([NSString stringWithFormat:@"hook FAIL %s %s encoding=%s", cls, name, plain]);
-        os_log_error(OS_LOG_DEFAULT, "EncoreLaunch: no %{public}s %{public}s (%{public}s)", cls, name, plain);
-        return NULL;
-    }
-    launchLog([NSString stringWithFormat:@"hook OK %s %s", cls, name]);
+    if (strcmp(plain, types)) { os_log_error(OS_LOG_DEFAULT, "EncoreLaunch: no %{public}s %{public}s (%{public}s)", cls, name, plain); return NULL; }
     return method_setImplementation(m, imp_implementationWithBlock(block));
 }
 
@@ -72,17 +60,10 @@ static void explain(NSString *header, NSString *message, NSString *app, uint32_t
 
 static BOOL held(id application) {
     NSURL *url = get(application, "bundleURL");
-    if (![url isKindOfClass:NSURL.class]) { launchLog(@"held no bundleURL"); return NO; }
+    if (![url isKindOfClass:NSURL.class]) return NO;
     const uint32_t host = ELHostVersion();
     const BOOL waits = encoreWaitsOn(url.path, ENCORE_LAUNCH_STATE, ENCORE_LAUNCH_MARKS, host);
     NSString *failure = waits ? nil : encoreFailure(url.path, ENCORE_LAUNCH_STATE, host);
-    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[url.path stringByAppendingPathComponent:@"Info.plist"]];
-    NSString *exe = [info[@"CFBundleExecutable"] isKindOfClass:NSString.class] ? info[@"CFBundleExecutable"] : nil;
-    uint32_t built = 0; BOOL patched = NO, encrypted = NO;
-    if (exe.length) encrypted = encoreProgram([url.path stringByAppendingPathComponent:exe], &built, &patched);
-    launchLog([NSString stringWithFormat:@"held app=%@ id=%@ min=%@ exe=%@ enc=%d patched=%d built=0x%x waits=%d failure=%d",
-               url.path, info[@"CFBundleIdentifier"], info[@"MinimumOSVersion"], exe, encrypted ? 1 : 0, patched ? 1 : 0, built,
-               waits ? 1 : 0, failure ? 1 : 0]);
     if (!waits && !failure) return NO;
     NSString *name = get(application, "displayName");
     if (![name isKindOfClass:NSString.class] || !name.length) name = url.lastPathComponent.stringByDeletingPathExtension;
@@ -122,7 +103,6 @@ static void watchWithoutHooks(int pid, int looks) {
 
 __attribute__((constructor)) static void start(void) {
     @autoreleasepool {
-        launchLog([NSString stringWithFormat:@"start capability=%d", ELCapabilityEnabled(ELCapLaunchGating) ? 1 : 0]);
         if (!ELCapabilityEnabled(ELCapLaunchGating)) return;
         static int notices;
         notify_register_dispatch("dev.px86.encore-lite.no-hooks", &notices, dispatch_get_main_queue(), ^(int token) {

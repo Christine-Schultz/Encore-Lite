@@ -57,9 +57,9 @@ static NSString *encoreFailure(NSString *app, NSString *state, uint32_t host) {
         NSString *binary = [app stringByAppendingPathComponent:program];
         if ((host >> 16) == 15) {
             uint32_t built; BOOL patched = NO;
-            const BOOL encrypted = encoreProgram(binary, &built, &patched);
+            (void)encoreProgram(binary, &built, &patched);
             const BOOL relevant = ELFixtureBundle(identifier) || ([minimum isKindOfClass:NSString.class] && ELVersionNumber(minimum) > host);
-            return relevant && !encrypted && !patched ? failed[path] : nil;
+            return relevant && !patched ? failed[path] : nil;
         }
         return encoreEncrypted(binary) ? failed[path] : nil;
     }

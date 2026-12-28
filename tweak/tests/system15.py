@@ -11,17 +11,12 @@ MAIN = r'''
 #import "System.h"
 #import "Capabilities.h"
 static void show(const ELSystem *s, int live) {
-    if (!s) { printf("0 0 0 0 0 0 0 0 0 0 0 0 0\n"); return; }
+    if (!s) { printf("0 0 0 0 0 0 0 0 0 0 0\n"); return; }
     uint32_t bits = s->capabilities;
 #define FLAG(cap) (live ? (ELCapabilityEnabled(cap) ? 1 : 0) : ((bits & cap) ? 1 : 0))
-    printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n", s->major, s->oldestMinor, s->newestMinor,
+    printf("%d %d %d %d %d %d %d %d %d %d %d\n", s->major, s->oldestMinor, s->newestMinor,
            FLAG(ELCapPatch), FLAG(ELCapAutomatic), FLAG(ELCapLaunchGating), FLAG(ELCapInstaller),
-           FLAG(ELCapStore), FLAG(ELCapEncrypted), FLAG(ELCapExport), FLAG(ELCapWidgets),
-           (live ? (ELBundleAllowed(@"dev.px86.encorecompatpatched", @"8") ? 1 : 0) : 0),
-           (live ? (ELBundleAllowed(@"com.example.unrelated", @"1") ? 1 : 0) : 0),
-           (live ? (ELBundleAllowed(@"com.finalwire.aida64", @"1117") ? 1 : 0) : 0),
-           (live ? (ELBundleAllowed(@"com.amazon.Amazon", @"910926.0") ? 1 : 0) : 0),
-           (live ? (ELBundleAllowed(@"com.amazon.Amazon", @"910927.0") ? 1 : 0) : 0));
+           FLAG(ELCapStore), FLAG(ELCapEncrypted), FLAG(ELCapExport), FLAG(ELCapWidgets));
 #undef FLAG
 }
 int main(int argc, char **argv) {
@@ -61,7 +56,7 @@ def main():
             got = run(['for', str(major), str(minor)])
             assert got == want, ((major, minor), got, want)
         assert run(['for', '15', '6']) == (15, 6, 6)
-        # iOS 15.6 enables patching, Automatic, launch gating, App Store installer and decryption hooks; store, export and widgets stay disabled.
+        # iOS 15.6 enables patching, automatic patching, launch gating, App Store installer and decryption; store, export and widgets stay off.
         flags = subprocess.check_output([binary, 'for', '15', '6'], text=True).split()
         assert flags[3:11] == ['1', '1', '1', '1', '0', '1', '0', '0'], flags
         for env, want in [({}, (16, 0, -1)), ({'ENCORE_SYSTEM': '16'}, (16, 0, -1)),
@@ -71,10 +66,6 @@ def main():
                           ({'ENCORE_SYSTEM': 'bogus'}, unsupported)]:
             got = run(['here'], env={**os.environ, **env})
             assert got == want, (env, got, want)
-        allow = subprocess.check_output([binary, 'here'], text=True, env={**os.environ, 'ENCORE_SYSTEM': '15.6'}).split()
-        assert allow[-5:] == ['1', '1', '1', '1', '1'], allow
-        allow = subprocess.check_output([binary, 'here'], text=True, env={**os.environ, 'ENCORE_SYSTEM': '16'}).split()
-        assert allow[-5:] == ['1', '1', '1', '1', '1'], allow
         print('%d host-selection cases passed' % (len(cases) + 9))
 
 

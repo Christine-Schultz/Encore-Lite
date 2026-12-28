@@ -669,7 +669,6 @@ static std::vector<App> installedApps() {
             NSString *path = [folder stringByAppendingPathComponent:n]; NSDictionary *i = infoOf(path);
             App a = {path, text(i[@"CFBundleIdentifier"]), text(i[@"CFBundleDisplayName"] ?: i[@"CFBundleName"]), text(i[@"CFBundleVersion"]), text(i[@"MinimumOSVersion"]), text(i[@"CFBundleExecutable"]), 0, false, false, false, false, false, false};
             if (!a.identifier.length || !a.executable.length) continue;
-            if (!ELBundleAllowed(a.identifier, a.version)) continue;
             if (!a.name.length) a.name = n.stringByDeletingPathExtension;
             const uint32_t minimum = ELVersionNumber(a.minimum);
             a.major = minimum >> 16;
