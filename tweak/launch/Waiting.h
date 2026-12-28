@@ -52,13 +52,14 @@ static NSString *encoreFailure(NSString *app, NSString *state, uint32_t host) {
     for (NSString *path in failed) {
         if (![plain(path) isEqual:plain(app)] || ![failed[path] isKindOfClass:NSString.class]) continue;
         NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
-        NSString *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"], *version = info[@"CFBundleVersion"];
+        NSString *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"], *minimum = info[@"MinimumOSVersion"];
         if (![program isKindOfClass:NSString.class] || ![identifier isKindOfClass:NSString.class]) return nil;
         NSString *binary = [app stringByAppendingPathComponent:program];
         if ((host >> 16) == 15) {
             uint32_t built; BOOL patched = NO;
             const BOOL encrypted = encoreProgram(binary, &built, &patched);
-            return ELTrialAllowed(identifier, version) && !encrypted && !patched ? failed[path] : nil;
+            const BOOL relevant = ELFixtureBundle(identifier) || ([minimum isKindOfClass:NSString.class] && ELVersionNumber(minimum) > host);
+            return relevant && !encrypted && !patched ? failed[path] : nil;
         }
         return encoreEncrypted(binary) ? failed[path] : nil;
     }
@@ -73,14 +74,14 @@ static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint3
     if ([left isKindOfClass:NSArray.class]) for (NSString *path in left)
         if ([path isKindOfClass:NSString.class] && [plain(path) isEqual:plain(app)]) return NO;
     NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:@"Info.plist"]];
-    NSString *minimum = info[@"MinimumOSVersion"], *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"], *version = info[@"CFBundleVersion"];
+    NSString *minimum = info[@"MinimumOSVersion"], *program = info[@"CFBundleExecutable"], *identifier = info[@"CFBundleIdentifier"];
     for (id value in @[minimum ?: @0, program ?: @0, identifier ?: @0]) if (![value isKindOfClass:NSString.class]) return NO;
     const uint32_t required = ELVersionNumber(minimum);
     if (ELAppleIdentifier(identifier)) return NO;       // as in automaticPass
     uint32_t built; BOOL patched = NO; BOOL encrypted = encoreProgram([app stringByAppendingPathComponent:program], &built, &patched);
     if ((host >> 16) == 15) {
-        // The iOS 15.6 milestone only watches the fixture and exact trial builds. Never hold unrelated apps or other builds.
-        if (!ELTrialAllowed(identifier, version)) return NO;
+        // iOS 15.6 holds the fixture and any app that asks for a newer iOS until encore-patch has replaced it.
+        if (!ELFixtureBundle(identifier) && !(required > host)) return NO;
         return !patched;
     }
     if (![left isKindOfClass:NSArray.class]) return NO;

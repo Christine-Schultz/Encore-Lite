@@ -683,7 +683,7 @@ static std::vector<App> installedApps() {
             uint32_t built = 0;
             if ((host >> 16) == 15 && ELFixtureBundle(a.identifier)) {
                 // The iOS 15.6 fixture is forced through the normal update path even though its Info.plist already says 15.6,
-                // so rollback and repatching work. Trial apps use the ordinary minimum-version path.
+                // so rollback and repatching work. Other apps use the ordinary minimum-version path.
                 a.needsNewer = true;
                 a.decrypted = true;
                 a.outside = true;

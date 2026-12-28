@@ -61,9 +61,9 @@ def main():
             got = run(['for', str(major), str(minor)])
             assert got == want, ((major, minor), got, want)
         assert run(['for', '15', '6']) == (15, 6, 6)
-        # iOS 15.6 enables only fixture patching so far; every other shared feature stays disabled.
+        # iOS 15.6 enables patching, Automatic, launch gating and App Store installer hooks; store, decryption, export and widgets stay disabled.
         flags = subprocess.check_output([binary, 'for', '15', '6'], text=True).split()
-        assert flags[3:11] == ['1', '1', '1', '0', '0', '0', '0', '0'], flags
+        assert flags[3:11] == ['1', '1', '1', '1', '0', '0', '0', '0'], flags
         for env, want in [({}, (16, 0, -1)), ({'ENCORE_SYSTEM': '16'}, (16, 0, -1)),
                           ({'ENCORE_SYSTEM': '15.6'}, (15, 6, 6)), ({'ENCORE_SYSTEM': '15.5'}, unsupported),
                           ({'ENCORE_SYSTEM': '17'}, (17, 0, 3)), ({'ENCORE_SYSTEM': '17.3'}, (17, 0, 3)),
@@ -72,7 +72,7 @@ def main():
             got = run(['here'], env={**os.environ, **env})
             assert got == want, (env, got, want)
         allow = subprocess.check_output([binary, 'here'], text=True, env={**os.environ, 'ENCORE_SYSTEM': '15.6'}).split()
-        assert allow[-5:] == ['1', '0', '0', '1', '0'], allow
+        assert allow[-5:] == ['1', '1', '1', '1', '1'], allow
         allow = subprocess.check_output([binary, 'here'], text=True, env={**os.environ, 'ENCORE_SYSTEM': '16'}).split()
         assert allow[-5:] == ['1', '1', '1', '1', '1'], allow
         print('%d host-selection cases passed' % (len(cases) + 9))

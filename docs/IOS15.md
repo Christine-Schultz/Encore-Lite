@@ -66,9 +66,9 @@ successful build. The restore images are discarded.
 
 The iOS 15.6 work now lives beside upstream's iOS 16 and iOS 17 halves on one
 branch, based on upstream 0.5.5 (`45d16b3`). `tweak/System.h` registers
-`kSystem15` for 15.6 with explicit capability bits; only the verified
-unencrypted fixture bundle `dev.px86.encorecompatpatched` is allowed initially.
-The shared hooks, patcher and control app keep their existing iOS 16/17
+`kSystem15` for 15.6 with explicit capability bits. Patching, automatic
+patching, launch gating and the App Store installer hooks are enabled on 15.6;
+the shared hooks, patcher and control app keep their existing iOS 16/17
 behavior.
 
 - `scripts/build_mobile.py --ios15` builds
@@ -79,23 +79,23 @@ behavior.
 - `tweak/ios15/parts.py` packages the 15.6 library and tables under
   `/usr/lib/encore-lite/15.6` and `/usr/share/encore-lite/15.6` for
   `iphoneos-arm64e`. Package firmware metadata accepts 15.6 only on RootHide;
-  encrypted input, App Store installer/store hooks, export, control app and
+  encrypted input, EncoreStore/decrypt.day downloads, export, control app and
   widget capacity remain disabled until ported. On Darwin 21 the widget helper
-  exits immediately (with a non-restarting launchd job), `postinst` loads only
-  the patch daemon, and `postinst`/`postrm` skip installer-service resets and
-  `uicache`.
-- On iOS 15.6, discovery, launch gating and failure reporting are scoped to the
-  fixture and exact trial builds: unrelated apps, encrypted newer apps, wrong
-  builds and stale waiting records are neither listed nor held, and export is
+  exits immediately (with a non-restarting launchd job), `postinst` loads the
+  patch daemon and restarts the installer and App Store services to load
+  `EncoreInstaller`, and `postinst`/`postrm` skip `uicache` because there is no
+  control app yet. `ios15test41` packages and enables the App Store installer
+  hooks for 15.6.
+- On iOS 15.6 there is no allowlist: every third-party app is discovered and
+  listed, launch gating holds the fixture and any app that asks for a newer iOS
+  until it is patched, and failure reporting covers those apps. Export is
   refused before any mutation. SpringBoard hooks require the exact verified
   encodings (`v@:@@@@@` and `v@:@@@?`).
-- `tweak/Capabilities.h` holds the compiled default-deny iOS 15 trial list:
-  the exact Amazon 27.21.2 build (`com.amazon.Amazon`, CFBundleVersion
-  `910926.0`, min iOS 16.0), GitHub 1.289.0
-  (`com.github.stormbreaker.prod`, `213042097`, min iOS 17.0), and SoundCloud
-  9.3.0 (`com.soundcloud.TouchApp`, `1263155`, min iOS 18.5), alongside the
-  separately handled `dev.px86.encorecompatpatched` fixture. The previous AIDA64 trial entry
-  (`com.finalwire.aida64`, `1117`) was removed after test15. AIDA64 preflight
+- `tweak/Capabilities.h` admits all third-party apps on supported systems;
+  only `dev.px86.encorecompatpatched` remains specially handled for its forced
+  update path. Earlier trial entries (Amazon 27.21.2, GitHub 1.289.0,
+  SoundCloud 9.3.0 and AIDA64 1117) are historical and no longer gate
+  discovery. AIDA64 preflight
   found a 5.9 MB bundle with no extensions, 3 unencrypted arm64 binaries, and
   bundled `GoogleMobileAds` (older classic-fixup format, left as is) and
   `UserMessagingPlatform` frameworks. Its main binary needed iOS 16 SwiftUI
@@ -346,10 +346,9 @@ Encore.
 
 ## Remaining work
 
-The iOS 15.6 library, shared host selection/capability gates, fixture-scoped
-patcher, RootHide package layout, SpringBoard launch gating and isolation
-guards are integrated and accepted on the fixture with the package built from
-the rebased tree. `0.5.5-ios15test8` patched AIDA64 (`293 redirected, 3 weak,
+The iOS 15.6 library, shared host selection/capability gates, patcher, RootHide
+package layout and SpringBoard launch gating are integrated and accepted on the
+fixture with the package built from the rebased tree. `0.5.5-ios15test8` patched AIDA64 (`293 redirected, 3 weak,
 0 stand-ins`), but AIDA64 crashed at startup while resolving
 `DashboardView.Body`: system SwiftUI 15.6's private four-parameter
 `NavigationStack` descriptor won the symbol bind and rejected the app's
@@ -506,7 +505,19 @@ checked locally: 68 and 73 Mach-O files respectively, none still encrypted.
 No device validation of the new APIs or companion libraries has been performed
 yet; remaining work is the absent-framework APIs and WP3 offline rewrite audit.
 
+Test40 shimmed iOS 16+ SwiftUI presentation and toolbar view modifiers
+(`presentationDetents`, `presentationDragIndicator`, `toolbarRole`,
+`scrollIndicators`, `scrollDismissesKeyboard`, `searchToolbarBehavior`,
+`underline`, `glassEffect`); SoundCloud 9.3.0 launches, shows its home screen
+and plays songs on the device with it. `0.5.5-ios15test41` removes the iOS 15
+trial allowlist, makes launch gating and failure reporting app-agnostic, enables
+`ELCapInstaller` and packages `EncoreInstaller` for App Store/appstored/installd
+compatibility. It also removes the temporary test37 metadata diagnostics from
+`shims/runtime/compat.c`. Device validation of test41 is pending. Encrypted
+App Store input still cannot be patched on 15.6 because decryption remains
+disabled, so App Store downloads of newer encrypted apps can install but will
+fail adaptation with that reason until decryption is ported.
+
 Later enable and verify the remaining shared package features for 15.6
-(control app, export, widgets, App Store installer hooks and decryption), and
-run the full unified package build where the iOS 17 reference inputs are
-available.
+(control app, EncoreStore/decrypt.day, export, widgets and decryption), and run
+the full unified package build where the iOS 17 reference inputs are available.

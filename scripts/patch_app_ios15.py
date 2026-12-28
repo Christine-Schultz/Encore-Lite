@@ -81,7 +81,7 @@ def validate_input(app, scope_bundle_ids):
     if not isinstance(bundle_id, str) or not bundle_id or not isinstance(exe_name, str) or not exe_name:
         raise ValueError('Info.plist is missing CFBundleIdentifier or CFBundleExecutable')
     if scope_bundle_ids and bundle_id not in scope_bundle_ids:
-        raise ValueError(f'Bundle {bundle_id} is outside the scoped fixture allowlist')
+        raise ValueError(f'Bundle {bundle_id} is outside the requested bundle scope')
     exe = app / exe_name
     if not exe.is_file():
         raise ValueError(f'Missing executable {exe_name}')

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the fixture-scoped RootHide test package from this tree, without the iOS 16/17 reference inputs.
+"""Build the RootHide test package for iOS 15.6 from this tree, without the iOS 16/17 reference inputs.
 
 Requires a Mac with Xcode command line tools, ldid, and the iOS 15.6 library from scripts/build_mobile.py --ios15.
 This is only a device test aid, not a release package; bump TEST_REVISION for each rebuild installed on a device.
@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/ios15-test'
 LIBRARY = ROOT / 'build/ios15/19G71/compat/EncoreApps16.dylib'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
-TEST_REVISION = 40
+TEST_REVISION = 41
 
 
 def base_version():
@@ -39,7 +39,10 @@ def main():
     launch = build.device([ROOT / 'tweak/launch/EncoreLaunch.m'], 'ios15-test/EncoreLaunch.dylib', '-dynamiclib',
                           '-install_name', '/' + TWEAKS + 'EncoreLaunch.dylib',
                           architectures=('arm64', 'arm64e'), minimum=0x0f0600)
-    for binary in (patcher, launch):
+    installer = build.device([ROOT / 'tweak/installer/EncoreInstaller.m'], 'ios15-test/EncoreInstaller.dylib', '-dynamiclib',
+                             '-install_name', '/' + TWEAKS + 'EncoreInstaller.dylib',
+                             architectures=('arm64', 'arm64e'), minimum=0x0f0600)
+    for binary in (patcher, launch, installer):
         imports = subprocess.check_output(['nm', '-u', str(binary)], text=True)
         bad = sorted({line.split()[-1] for line in imports.splitlines() if any(
             name in line for name in ('_objc_retain_x', '_objc_release_x', '_objc_claimAutoreleasedReturnValue'))})
@@ -47,6 +50,8 @@ def main():
             raise SystemExit('%s imports libobjc symbols missing from iOS 15.6: %s' % (binary.name, ', '.join(bad)))
     files = {
         'usr/bin/encore-patch': (patcher.read_bytes(), 0o755),
+        TWEAKS + 'EncoreInstaller.dylib': (installer.read_bytes(), 0o755),
+        TWEAKS + 'EncoreInstaller.plist': ((ROOT / 'tweak/installer/EncoreInstaller.plist').read_bytes(), 0o644),
         TWEAKS + 'EncoreLaunch.dylib': (launch.read_bytes(), 0o755),
         TWEAKS + 'EncoreLaunch.plist': ((ROOT / 'tweak/launch/EncoreLaunch.plist').read_bytes(), 0o644),
         'Library/LaunchDaemons/dev.encore.patch.plist': (build.job(
@@ -69,8 +74,8 @@ def main():
         'Section: Tweaks\nMaintainer: DokuroMitsukai\nAuthor: DokuroMitsukai\n'
         'Depends: firmware (>= 15.6), firmware (<< 16.0), ldid, launchctl\n'
         'Conflicts: dev.px86.encore-lite-fixture\n'
-        'Description: Minimal RootHide test package for iOS 15.6 fixture and exact trial validation.\n'
-        ' Only compatible with the fixture and compiled trial builds; not a release build.\n'
+        'Description: RootHide test package for iOS 15.6 shared patching, launch gating and App Store compatibility hooks.\n'
+        ' Not a release build.\n'
         'Installed-Size: %d\n' % (version, size))
     meta = {
         'control': (control.encode(), 0o644),

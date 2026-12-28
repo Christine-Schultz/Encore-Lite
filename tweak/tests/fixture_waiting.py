@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check iOS 15.6 fixture launch gating in tweak/launch/Waiting.h on the Mac."""
+"""Check iOS 15.6 launch gating in tweak/launch/Waiting.h on the Mac."""
 import plistlib
 import struct
 import subprocess
@@ -81,16 +81,16 @@ with tempfile.TemporaryDirectory() as folder:
         ('patched fixture with stale failure', failed_patched, patched, '0'),
         ('unrelated', empty, unrelated, '0'),
         ('unrelated with stale records', stale, unrelated, '0'),
-        ('encrypted newer', empty, newer, '0'),
+        ('encrypted newer', empty, newer, '1'),
         ('encrypted newer with stale records', stale, newer, '0'),
-        ('allowed trial pending', empty, trial, '1'),
-        ('allowed trial patched', empty, trial_patched, '0'),
-        ('allowed trial wrong build', empty, trial_other, '0'),
-        ('allowed trial failed', trial_failed, trial, '2'),
-        ('wrong build failed record ignored', trial_failed, trial_other, '0'),
-        ('previous AIDA64 trial not allowed', empty, old_trial, '0'),
-        ('GitHub iOS 17 trial allowed', empty, github, '1'),
-        ('SoundCloud iOS 18.5 trial allowed', empty, soundcloud, '1'),
+        ('pending newer app', empty, trial, '1'),
+        ('patched newer app', empty, trial_patched, '0'),
+        ('other version of newer app', empty, trial_other, '1'),
+        ('failed newer app', trial_failed, trial, '2'),
+        ('failed record only for that path', trial_failed, trial_other, '1'),
+        ('previously unlisted newer app', empty, old_trial, '1'),
+        ('GitHub iOS 17 app', empty, github, '1'),
+        ('SoundCloud iOS 18.5 app', empty, soundcloud, '1'),
         ('missing state still holds fixture', work / 'none.plist', unpatched, '1'),
     ]
     for label, state, path, want in cases:

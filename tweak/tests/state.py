@@ -222,7 +222,7 @@ def snapshot(path):
 
 
 def isolated(phone):
-    """iOS 15.6 allows only the fixture: unrelated apps and stale launch records are never listed, held or changed."""
+    """iOS 15.6 has no allowlist: unrelated apps are listed, stale launch records are cleared and their files stay untouched."""
     phone.more = {'ENCORE_TEST_IOS': '15.6'}
     fixture = phone.app('F', identifier=FIXTURE, minimum='15.6', encrypted=False,
                         load='@loader_path/Frameworks/encore-lite/EncoreApps16.dylib')
@@ -240,14 +240,14 @@ def isolated(phone):
     ]))
     before = {p: snapshot(p) for p in (fixture, encrypted, unrelated)}
     whole(phone, 'iOS 15 first')
-    assert phone.listed() == {FIXTURE}, phone.listed()
+    assert phone.listed() == {FIXTURE, 'com.example.encrypted', 'com.example.unrelated'}, phone.listed()
     assert plistlib.loads(state.read_bytes()) == {'left': [], 'waits': [], 'failed': {}}, plistlib.loads(state.read_bytes())
-    assert all(snapshot(p) == before[p] for p in before), 'iOS 15 changed an unrelated or allowed app'
-    quiet(phone, 'iOS 15 after an unrelated app')
+    assert all(snapshot(p) == before[p] for p in before), 'iOS 15 changed an unrelated app'
+    quiet(phone, 'iOS 15 after unrelated apps')
 
 
 def trialPolicy(phone):
-    """iOS 15.6 allows the fixture and the exact Amazon trial build; other builds and apps stay untouched."""
+    """iOS 15.6 lists every third-party app regardless of bundle identifier or version, without touching the files."""
     phone.more = {'ENCORE_TEST_IOS': '15.6'}
     patched = '@loader_path/Frameworks/encore-lite/EncoreApps16.dylib'
     fixture = phone.app('F', identifier=FIXTURE, minimum='15.6', encrypted=False, load=patched)
@@ -260,11 +260,11 @@ def trialPolicy(phone):
     unrelated = phone.app('U', identifier='com.example.unrelated', minimum='16.0', encrypted=False, load=patched)
     before = {p: snapshot(p) for p in (fixture, trial, wrong, aida, unrelated)}
     whole(phone, 'iOS 15 trial policy')
-    assert phone.listed() == {FIXTURE, 'com.amazon.Amazon'}, phone.listed()
-    assert all(snapshot(p) == before[p] for p in before), 'policy changed an app'
+    assert phone.listed() == {FIXTURE, 'com.amazon.Amazon', 'com.finalwire.aida64', 'com.example.unrelated'}, phone.listed()
+    assert all(snapshot(p) == before[p] for p in before), 'listing changed an app'
     status = {a['id']: a for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}
-    assert set(status) == {FIXTURE, 'com.amazon.Amazon'}, status
-    quiet(phone, 'iOS 15 after trial policy')
+    assert set(status) == {FIXTURE, 'com.amazon.Amazon', 'com.finalwire.aida64', 'com.example.unrelated'}, status
+    quiet(phone, 'iOS 15 after listing all apps')
 
 
 def exportBlocked(phone):
