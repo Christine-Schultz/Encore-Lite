@@ -20,7 +20,7 @@
 "error.setting" = "Không thay đổi được mục này";
 "starting" = "Đang khởi động…";
 "store.compatibility" = "Tương thích App Store";
-"store.enabled" = "Cho phép App Store cài và cập nhật ứng dụng cần đến iOS 18.";
+"store.enabled" = "Cho phép App Store cài ứng dụng cần đến iOS 18 và cập nhật những ứng dụng đã vá.";
 "store.disabled" = "App Store thấy máy đang chạy iOS %@ và chỉ hiển thị ứng dụng dành cho phiên bản đó.";
 "store.downloads" = "Tải từ decrypt.day";
 "store.downloads.none" = "Tắt";
@@ -83,9 +83,9 @@
 
 "status.runs" = "Chạy được trên iOS này, không cần vá";
 "newer.row" = "Ứng dụng có thể cập nhật";
-"newer.hint" = "Ứng dụng bạn đang có mà phiên bản mới nhất cần iOS mới hơn.";
+"newer.hint" = "Ứng dụng đã vá mà phiên bản mới nhất cần iOS mới hơn.";
 "newer.header" = "Bản mới nhất cần iOS mới hơn";
-"newer.footer" = "Chọn ứng dụng để cập nhật trong App Store. Nếu bật tự động cập nhật, App Store cũng có thể tự cập nhật chúng. Kéo xuống để kiểm tra lại.";
+"newer.footer" = "Chọn ứng dụng để cập nhật trong App Store. Chỉ ứng dụng đã vá mới được cung cấp các phiên bản này. Nếu bật tự động cập nhật, App Store cũng có thể tự cập nhật chúng. Kéo xuống để kiểm tra lại.";
 "newer.loading" = "Đang kiểm tra…";
 "newer.none" = "Không có gì để cập nhật";
 "newer.failed" = "Không kiểm tra được";

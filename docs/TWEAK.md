@@ -25,14 +25,19 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
 ## What happens on iOS 16
 
 1. `EncoreInstaller` ([source](../tweak/installer/EncoreInstaller.m)) lets the App Store deliver, and the installer accept, apps
-   whose minimum is iOS 17 or 18. It reports iOS 18.7 to the store, which then also offers newer versions of apps that
-   run on iOS 16 without help. `/private/var/tmp/encore-installer.off` turns it off.
+   whose minimum is iOS 17 or 18. It reports iOS 18.7 to the store. `/private/var/tmp/encore-installer.off` turns it off.
    `appstored` keeps the updates it was offered and tells Apple they are installed, so Apple never takes one back. When the reported version has
    changed, the hook deletes the ones that wait from its database before the next list is asked for, which `EncoreStore` does when the App Store opens.
+   Only patched apps are updated to versions for a newer iOS. `appstored` asks for the updates of all apps in one request, which names one iOS. The
+   hook has `-[UpdatesTask main]` send two: as iOS 18.7 for the apps that `encore-patch` patches by itself (`patched.plist`
+   next to `forced.txt`, where the sandbox of `appstored` lets it look), as the phone's own iOS for all others, and puts the answers together. So those keep the updates that run
+   here, with nobody else asked. Buying does the same for an app that is on the phone and not patched; a new one is bought as iOS 18.7. The waiting
+   updates are also deleted when an app is not patched any more. This is how iOS 16's `appstored` works. If iOS 17's has no such class, the log says
+   "the list of updates cannot be asked for in two parts", and all apps are asked for as iOS 18.7 as before.
    The same switch makes TestFlight report iOS 18.7 (22H20) for beta compatibility checks. On RootHide, enable
    tweak injection for TestFlight and reopen it after changing the switch. A beta may still need APIs missing on iOS 16.
-2. launchd starts `encore-patch auto` when the folder of installed apps changes. It takes apps that are as the App Store
-   delivered them and require iOS 17 to 18, and for each: decrypts a copy, asks this system which imports it lacks, rewrites the
+2. launchd starts `encore-patch auto` when the folder of installed apps changes. It takes apps that were installed
+   since Encore Lite, are as the App Store delivered them and require iOS 17 to 18, and updates of patched apps, and for each: decrypts a copy, asks this system which imports it lacks, rewrites the
    binaries and shader libraries, signs them, keeps the originals and replaces the files. A failure is tried three times.
 3. `EncoreCellular` ([source](../tweak/cellular/EncoreCellular.m)), in CommCenter, keeps apps with extensions of kinds iOS 16 does not know from
    ending the service that runs the modem. On RootHide, tweak injection has to be on for CommCenter.
@@ -50,6 +55,14 @@ encore-patch list                  what is installed, and its state
 encore-patch patch <bundle id>     adapt one app now
 encore-patch restore <bundle id>   put the App Store files back and leave the app alone
 ```
+
+Apps that were here already are not patched by themselves: those on the phone when a version with this list first runs (also after an update from
+0.5.7, or when the package was removed and installed again), and those installed later that run without a patch. `encore-patch` keeps them in
+`here.plist` in its state folder (`look` in `main.mm`). One leaves the list when it is patched by hand ("Patch", or "Patch Anyway"), or
+when it is gone for some seconds: an app that is deleted or offloaded and installed again is new. A new app stays new until it is patched, so a patch
+that was cut off or failed is tried again. If such an app is updated to a version for a newer iOS after all, by an update that was under way or on an iOS
+where the list cannot be split, it is left alone, a notification says once that it needs a patch now, and the control app offers it. Apps from an
+IPA file or decrypt.day are patched as before.
 
 The control app does the same: tap an app in its list to patch it, to update its patch, to put its App Store files back, or to have it left
 alone ("Don't Patch This App", for one that works on iOS 16 although it asks for a newer version). It leaves a file named after the app in

@@ -13,6 +13,7 @@
 //
 // It runs as mobile and changes no app itself. encore-patch says what there is in files (report in patcher/main.mm) and does what this
 #import "../DecryptDayMode.h"
+#import "../PatchedApps.h"
 #import "../System.h"
 #import <UIKit/UIKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
@@ -912,12 +913,13 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
 - (void)load:(BOOL)again;
 @end
 @implementation NewerVersions { NSArray<NSDictionary *> *_apps; NSDate *_when; NSObject *_run; }
-// Without what was updated since: the daemon's list lags behind. Muse calls itself 21.0.0, and the App Store the same one 21.0.
+// Only patched ones: the App Store does not offer the others a version for a newer iOS. Without what was updated
+// since: the daemon's list lags behind. Muse calls itself 21.0.0, and the App Store the same one 21.0.
 - (NSArray<NSDictionary *> *)apps {
-    NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")];
+    NSDictionary *notes = [NSDictionary dictionaryWithContentsOfFile:stateFile(@"versions.plist")]; NSArray *patched = ELPatchedApps();
     return [_apps filteredArrayUsingPredicate:[NSPredicate predicateWithBlock:^BOOL(NSDictionary *app, NSDictionary *bindings) {
         NSString *now = text(notes[app[@"id"]][@"now"][@"version"]);
-        return !now.length || compareVersions(now, app[@"version"]) != NSOrderedSame;
+        return [patched containsObject:app[@"id"]] && (!now.length || compareVersions(now, app[@"version"]) != NSOrderedSame);
     }]];
 }
 + (instancetype)shared { static NewerVersions *one; static dispatch_once_t once; dispatch_once(&once, ^{ one = [self new]; }); return one; }

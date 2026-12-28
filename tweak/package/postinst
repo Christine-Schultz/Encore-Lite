@@ -1,6 +1,6 @@
 #!@ROOT@/bin/sh
-# Load the new hooks into the installer and the App Store service, then start both jobs. Newer apps that are already
-# installed are adapted right away.
+# Load the new hooks into the installer and the App Store service, then start both jobs. Apps that are here
+# already are not patched by that, only patched ones are brought up to date.
 PATH="@ROOT@/usr/bin:@ROOT@/bin:@ROOT@/usr/sbin:@ROOT@/sbin:$PATH"
 [ "$1" = configure ] || [ "$1" = triggered ] || exit 0
 mkdir -p @ROOT@/var/log

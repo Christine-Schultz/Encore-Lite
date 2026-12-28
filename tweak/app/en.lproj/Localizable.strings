@@ -20,7 +20,7 @@
 "error.setting" = "Could not change this";
 "starting" = "Starting…";
 "store.compatibility" = "App Store compatibility";
-"store.enabled" = "Lets the App Store install and update apps that need up to iOS 18.";
+"store.enabled" = "Lets the App Store install apps that need up to iOS 18, and update those that are patched.";
 "store.disabled" = "The App Store sees iOS %@ and only offers apps made for it.";
 "store.downloads" = "decrypt.day downloads";
 "store.downloads.none" = "Off";
@@ -83,9 +83,9 @@
 
 "status.runs" = "Runs on this iOS, needs no patch";
 "newer.row" = "Apps You Can Update";
-"newer.hint" = "Apps you have whose latest version needs a newer iOS.";
+"newer.hint" = "Patched apps whose latest version needs a newer iOS.";
 "newer.header" = "Latest version needs a newer iOS";
-"newer.footer" = "Tap an app to update it in the App Store. With automatic updates on, the App Store may also update these by itself. Pull down to look again.";
+"newer.footer" = "Tap an app to update it in the App Store. Only patched apps are offered such versions. With automatic updates on, the App Store may also update these by itself. Pull down to look again.";
 "newer.loading" = "Checking…";
 "newer.none" = "Nothing to update";
 "newer.failed" = "Could not check";

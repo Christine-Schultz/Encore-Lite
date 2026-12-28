@@ -20,7 +20,7 @@
 "error.setting" = "无法更改设置";
 "starting" = "正在启动…";
 "store.compatibility" = "App Store 兼容模式";
-"store.enabled" = "允许 App Store 安装和更新最高需要 iOS 18 的 App。";
+"store.enabled" = "允许 App Store 安装最高需要 iOS 18 的 App，并更新已打补丁的 App。";
 "store.disabled" = "App Store 将设备识别为 iOS %@，只提供适用于它的 App。";
 "store.downloads" = "从 decrypt.day 下载";
 "store.downloads.none" = "关闭";
@@ -83,9 +83,9 @@
 
 "status.runs" = "可在此 iOS 上运行，无需补丁";
 "newer.row" = "可更新的 App";
-"newer.hint" = "你已安装、且最新版本需要更高版本 iOS 的 App。";
+"newer.hint" = "已打补丁、且最新版本需要更高版本 iOS 的 App。";
 "newer.header" = "最新版本需要更高版本的 iOS";
-"newer.footer" = "轻点 App 即可前往 App Store 更新。如果已开启自动更新，App Store 也可能会自行更新这些 App。下拉可重新检查。";
+"newer.footer" = "轻点 App 即可前往 App Store 更新。只有已打补丁的 App 才会获得这些版本。如果已开启自动更新，App Store 也可能会自行更新这些 App。下拉可重新检查。";
 "newer.loading" = "正在检查…";
 "newer.none" = "没有可更新的 App";
 "newer.failed" = "无法检查";

@@ -4,6 +4,7 @@ are started although nothing is new (issue 110). On RootHide such a run must not
 """
 import os
 import plistlib
+import shutil
 import struct
 import subprocess
 import sys
@@ -251,12 +252,82 @@ def stopped(phone):
     assert phone.log.read_text().count('decrypting') == 1 and 'com.example.b' in plistlib.loads((phone.state / 'skip.plist').read_bytes())
 
 
+def newer(phone, uuid, minimum='18.0', version='1'):
+    """An app that needs `minimum`, whose program says so too, or another version of it: that has another folder, as on the phone."""
+    old = [p.parent for p in phone.apps.glob('*/App.app') if p.parent.name.split('-')[0] == uuid]
+    path = phone.app(uuid + '-' + version)
+    (path / 'Info.plist').write_bytes(plistlib.dumps({'CFBundleExecutable': 'App', 'CFBundleIdentifier': 'com.example.' + uuid.lower(), 'MinimumOSVersion': minimum, 'CFBundleVersion': version}))
+    program = bytearray((path / 'App').read_bytes())
+    struct.pack_into('<I', program, 32 + 12, int(minimum.split('.')[0]) << 16)
+    (path / 'App').write_bytes(program)
+    for p in old: shutil.rmtree(p)
+    return path
+
+
+def told(phone):
+    """The states, what EncoreInstaller asks the store for as a newer iOS, what EncoreLaunch lets open, and what was tried so far."""
+    launch = plistlib.loads((phone.choices.parent / 'encore-launch.plist').read_bytes())
+    return ({a['id'][12:]: a['state'] for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}, sorted(i[12:] for i in plistlib.loads((phone.root / 'usr/share/encore-lite/patched.plist').read_bytes())),
+            sorted(Path(p).parent.name for p in launch['left'] if p not in launch['failed']), phone.log.read_text().count('decrypting'))
+
+
+def patched_before(phone, identifier):
+    record = phone.state / 'apps' / identifier / 'record.plist'
+    record.parent.mkdir(parents=True)
+    record.write_bytes(plistlib.dumps({'path': 'of the version before', 'version': '0', 'files': [], 'embedded': [], 'decrypted': False}))
+
+
+def already(phone):
+    """What was here before is not patched, whatever the App Store makes of it, and what comes is. Deleted and installed again is new."""
+    phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
+    newer(phone, 'A'); newer(phone, 'B', '15.0')
+    whole(phone, 'first')
+    assert told(phone) == ({'a': 'restored'}, [], ['A-1'], 0), told(phone)
+    newer(phone, 'A', version='2'); newer(phone, 'B', version='2')          # the App Store updates both
+    whole(phone, 'updates')
+    assert told(phone) == ({'a': 'restored', 'b': 'restored'}, [], ['A-2', 'B-2'], 0), told(phone)
+    assert phone.log.read_text().count('needs a newer iOS since it was updated') == 1
+    quiet(phone, 'after updates')
+    newer(phone, 'C'); newer(phone, 'D', '15.0')
+    whole(phone, 'new apps')            # as far as it gets here: there is no helper that decrypts
+    states, patched, left, tried = told(phone)
+    assert (states, patched, left) == ({'a': 'restored', 'b': 'restored', 'c': 'failed'}, ['c'], ['A-2', 'B-2']) and tried, told(phone)
+    newer(phone, 'D', version='2')      # it ran without a patch when it came
+    shutil.rmtree(phone.apps / 'A-2')
+    whole(phone, 'one goes')
+    assert told(phone)[0]['d'] == 'restored' and told(phone)[1] == ['c'], told(phone)
+    newer(phone, 'A', version='2')
+    whole(phone, 'and comes back')
+    assert told(phone)[0]['a'] == 'failed' and told(phone)[1] == ['a', 'c'], told(phone)
+    (phone.choices / 'com.example.b').write_text('adapt')
+    whole(phone, 'asked for')
+    assert told(phone)[1] == ['a', 'b', 'c'], told(phone)
+    (phone.choices / 'com.example.b').write_text('leave')
+    whole(phone, 'left alone')
+    assert told(phone)[1] == ['a', 'c'] and told(phone)[0]['b'] == 'restored', told(phone)
+
+
+def upgraded(phone):
+    """From a version without the list: patched apps go on being patched, the first patch that the update cut off is tried again, all else stays."""
+    phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
+    for name in 'ABC': newer(phone, name)
+    patched_before(phone, 'com.example.a')          # and the App Store has updated it
+    (phone.state / 'working.plist').write_bytes(plistlib.dumps({'id': 'com.example.b', 'step': 'Decrypting', 'keeps': False}))
+    whole(phone, 'first')
+    states, patched, left, tried = told(phone)
+    assert patched == ['a', 'b'] and left == ['C-1'] and states == {'a': 'failed', 'b': 'failed', 'c': 'restored'} and tried, told(phone)
+    subprocess.run([phone.tool, 'restore-all'], env={**os.environ, 'ENCORE_TEST_ROOT': str(phone.root), 'ENCORE_SYSTEM': phone.system, **phone.more}, capture_output=True)
+    assert not (phone.state / 'here.plist').exists() and not (phone.choices.parent / 'encore-launch.plist').exists()
+    assert not (phone.root / 'usr/share/encore-lite/patched.plist').exists()
+
+
 def shared(phone):
     """Rootless: the lists are also where the control app can read them, if it is not let into root's folder (issue 143)."""
     phone.rootless()
     phone.app('A')
     whole(phone, 'first')
     lists = {p.name for p in phone.shared.iterdir()}
+    assert (phone.root / 'var/jb/usr/share/encore-lite/patched.plist').stat().st_mode & 0o777 == 0o644
     assert {'status.plist', 'names.plist'} <= lists and 'working.plist' not in lists, lists
     assert phone.shared.stat().st_mode & 0o777 == 0o755 and all(p.stat().st_mode & 0o777 == 0o644 for p in phone.shared.iterdir())
     for p in phone.shared.iterdir():
@@ -272,7 +343,7 @@ def shared(phone):
 
 
 def main():
-    cases = [(c, '16') for c in (shared, stopped, anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (nowhere, late, arrival, anyway, stopped)]
+    cases = [(c, '16') for c in (already, upgraded, shared, stopped, anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (already, upgraded, nowhere, late, arrival, anyway, stopped)]
 
     def one(case):
         with tempfile.TemporaryDirectory(prefix='encore-state') as d:
