@@ -100,6 +100,9 @@ const std::set<std::string> kPerception = {"Perception", "PerceptionCore"};
 bool containsPerception(const Bytes &d) {                    // swift-perception linked into this program
     return memmem(d.data(), d.size(), "\0_PerceptionRegistrar", 22) && memmem(d.data(), d.size(), "\0PerceptionCore", 16);
 }
+bool containsIntrospect(const Bytes &d) {                    // SwiftUIIntrospect linked into this program
+    return memmem(d.data(), d.size(), "\0SwiftUIIntrospect", 19) && memmem(d.data(), d.size(), "\0PlatformViewVersion", 21);
+}
 
 bool plainFunction(const std::string &name) {
     if (starts(name, "_OBJC_")) return false;
@@ -504,7 +507,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         // An app on iOS 16's SwiftUI told that its minimum is available would reach newer SwiftUI that is not there.
         if (e.name == "__availability_version_check" && !widget) {
             if (kPerception.count(own)) replacement = "_encore_observation_check";
-            else if (containsPerception(data)) replacement = "_encore_perception_check";
+            else if (containsPerception(data) || containsIntrospect(data)) replacement = "_encore_perception_check";
             else continue;
         }
         if (!inExports(replacement)) continue;

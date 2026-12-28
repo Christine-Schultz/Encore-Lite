@@ -140,6 +140,37 @@ static uintptr_t caller_of(uintptr_t ra, uintptr_t sp) {
     return 0;
 }
 
+static uintptr_t decode_bl_target(const uint32_t *insn_ptr) {
+    uint32_t insn = *insn_ptr;
+    if ((insn & 0xFC000000u) != 0x94000000u) return 0;
+    int32_t imm26 = (int32_t)(insn << 6) >> 6;
+    return (uintptr_t)insn_ptr + ((intptr_t)imm26 << 2);
+}
+
+// SwiftUIIntrospect's PlatformViewVersion availability check compiles to two consecutive BLs to
+// ___isPlatformVersionAtLeast within ~12 instructions, followed by cmp w0, #0 + csinc/cinc.
+static bool in_introspect(uintptr_t address) {
+    if ((address & 3u) != 0) return false;
+    image_ranges r;
+    if (!ranges_of(address, &r)) return false;
+    const uint32_t *pc = (const uint32_t *)address;
+    if (pc < (const uint32_t *)r.code + 12 || pc + 5 > (const uint32_t *)r.codeEnd) return false;
+    uintptr_t target = decode_bl_target(pc - 1);
+    if (!target) return false;
+    bool paired = false;
+    for (int k = 2; k <= 12; k++) {
+        if (decode_bl_target(pc - k) == target) { paired = true; break; }
+    }
+    if (!paired) return false;
+    bool has_cmp = false, has_csinc = false;
+    for (int k = 0; k <= 4; k++) {
+        uint32_t insn = pc[k];
+        if (insn == 0x7100001Fu) has_cmp = true;
+        if ((insn & 0xFFE00C00u) == 0x1A800400u) has_csinc = true;
+    }
+    return has_cmp && has_csinc;
+}
+
 __attribute__((used)) static bool perception_check(uint32_t count, encore_build_version versions[], uintptr_t sp, uintptr_t ra) {
     if (_availability_version_check(count, versions)) return true;
     static dispatch_once_t once;
@@ -150,7 +181,8 @@ __attribute__((used)) static bool perception_check(uint32_t count, encore_build_
     _Atomic uintptr_t *entry = &known[((caller ^ ra) >> 2) % 256];
     const uintptr_t key = caller ? caller : ra, seen = atomic_load_explicit(entry, memory_order_relaxed);
     if ((seen & ~(uintptr_t)1) == key) return seen & 1;
-    const bool yes = in_perception(ra) || (caller && in_perception(caller));
+    const bool yes = in_perception(ra) || (caller && in_perception(caller))
+                  || (versions[0].version == 0x00110000u && (in_introspect(ra) || (caller && in_introspect(caller))));
     atomic_store_explicit(entry, key | yes, memory_order_relaxed);
     return yes;
 }
