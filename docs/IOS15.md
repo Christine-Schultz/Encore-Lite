@@ -384,11 +384,15 @@ observable `@StateObject` injected into each navigation stack host, so a pushed
 value resolves its registered destination after the stack updates. On test12,
 My Device detail pages still render blank and GPS still shows "Waiting for
 GPS", while the diagnostic log shows `CLLocationManager` delivering location
-updates to `CoreLocationGPSProvider`. `0.5.5-ios15test13` extends the temporary
-diagnostics to navigation registrations/lookups and the provider's `onEvent`
-closure/state. The library still passes `check_lite_ios15.py` with zero missing
-imports and minos 15.6. Test13 needs device validation of My Device detail
-pages, GPS readings, Done dismissal, navigation, lifecycle and restore. If AIDA64 remains unstable,
+updates to `CoreLocationGPSProvider`. On test13, the provider's `onEvent` closure is set
+and location updates arrive, but the navigation registry has no registered
+destination. `0.5.5-ios15test14` registers destinations while `NavigationStack`
+evaluates its root closure, avoiding the custom environment value that
+`navigationDestination(for:)` did not receive on iOS 15.6; it also logs
+location accuracy/timestamp details for the GPS screen. The library still
+passes `check_lite_ios15.py` with zero missing imports and minos 15.6. Test14
+needs device validation of My Device detail pages, GPS readings, Done
+dismissal, navigation, lifecycle and restore. If AIDA64 remains unstable,
 restore it and remove the exact trial entry before ending. Amazon 27.21.2
 remains disabled. Later enable and verify the remaining shared package
 features for 15.6 (control app, export, widgets, App Store installer hooks and

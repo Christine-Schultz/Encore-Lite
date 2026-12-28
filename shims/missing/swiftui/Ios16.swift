@@ -1,6 +1,5 @@
 // iOS 16 SwiftUI APIs needed by apps built for iOS 16 on iOS 15.6.
 // Compiled only into EncoreSwiftUIMissing for iOS 15 (module ABI SwiftUI).
-import Combine
 import CoreLocation
 import ObjectiveC
 import SwiftUI
@@ -73,7 +72,11 @@ private let encoreGPAuth: @convention(c) (AnyObject, Selector, AnyObject) -> Voi
     encoreGPSLog("provider didChangeAuthorization returned")
 }
 private let encoreGPUpdate: @convention(c) (AnyObject, Selector, AnyObject, NSArray) -> Void = { obj, sel, manager, locations in
-    encoreGPSLog("provider didUpdateLocations count=\(locations.count) state=\(encoreGPProviderState(obj))")
+    var detail = ""
+    if let location = locations.firstObject as? CLLocation {
+        detail = " lat=\(location.coordinate.latitude) lon=\(location.coordinate.longitude) acc=\(location.horizontalAccuracy) vacc=\(location.verticalAccuracy) spdAcc=\(location.speedAccuracy) courseAcc=\(location.courseAccuracy) age=\(Date().timeIntervalSince(location.timestamp))"
+    }
+    encoreGPSLog("provider didUpdateLocations count=\(locations.count) state=\(encoreGPProviderState(obj))\(detail)")
     if let imp = encoreGPUpdateIMP {
         unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject, NSArray) -> Void).self)(obj, sel, manager, locations)
     }
@@ -140,19 +143,13 @@ public struct NavigationPath: Equatable {
     }
 }
 
-final class EncoreNavigationRegistry: ObservableObject {
-    let objectWillChange = ObservableObjectPublisher()
+final class EncoreNavigationRegistry {
     private var builders: [ObjectIdentifier: (Any) -> AnyView] = [:]
 
     func register<D: Hashable, C: View>(_ type: D.Type, destination: @escaping (D) -> C) {
         let key = ObjectIdentifier(type)
-        let existed = builders[key] != nil
-        if !existed { encoreGPSLog("nav register \(type)") }
+        if builders[key] == nil { encoreGPSLog("nav register \(type)") }
         builders[key] = { value in AnyView(destination(value as! D)) }
-        // A pushed stack can already be looking for its destination during the first layout pass.
-        if !existed {
-            DispatchQueue.main.async { [weak self] in self?.objectWillChange.send() }
-        }
     }
 
     func destination(for value: Any) -> AnyView? {
@@ -160,31 +157,11 @@ final class EncoreNavigationRegistry: ObservableObject {
     }
 }
 
-private struct EncoreNavigationRegistryKey: EnvironmentKey {
-    static var defaultValue: EncoreNavigationRegistry? { nil }
-}
-
-extension EnvironmentValues {
-    var encoreNavigationRegistry: EncoreNavigationRegistry? {
-        get { self[EncoreNavigationRegistryKey.self] }
-        set { self[EncoreNavigationRegistryKey.self] = newValue }
-    }
-}
-
-private struct EncoreNavigationDestinationModifier<D: Hashable, C: View>: ViewModifier {
-    let dataType: D.Type
-    let destination: (D) -> C
-    @Environment(\.encoreNavigationRegistry) private var registry
-
-    func body(content: Content) -> some View {
-        registry?.register(dataType, destination: destination)
-        return content
-    }
-}
+nonisolated(unsafe) private var encoreNavigationBuildStack: [EncoreNavigationRegistry] = []
 
 private struct EncoreNavigationStackHost<Root: View>: View {
     let root: Root
-    @ObservedObject var registry: EncoreNavigationRegistry
+    let registry: EncoreNavigationRegistry
     let pathCount: () -> Int
     let pathElement: (Int) -> Any?
     let pathPop: (Int) -> Void
@@ -218,7 +195,6 @@ private struct EncoreNavigationStackHost<Root: View>: View {
                 EmptyView().background(linkView)
             }
         }
-        .environment(\.encoreNavigationRegistry, registry)
     }
 }
 
@@ -228,21 +204,25 @@ private struct EncoreNavigationStackHost<Root: View>: View {
     let pathCount: () -> Int
     let pathElement: (Int) -> Any?
     let pathPop: (Int) -> Void
-    @StateObject private var registry = EncoreNavigationRegistry()
+    let registry: EncoreNavigationRegistry
 
-    private init(root: Root, pathCount: @escaping () -> Int, pathElement: @escaping (Int) -> Any?, pathPop: @escaping (Int) -> Void) {
-        self.root = root
+    private init(root: () -> Root, pathCount: @escaping () -> Int, pathElement: @escaping (Int) -> Any?, pathPop: @escaping (Int) -> Void) {
+        let registry = EncoreNavigationRegistry()
+        self.registry = registry
+        encoreNavigationBuildStack.append(registry)
+        defer { encoreNavigationBuildStack.removeLast() }
+        self.root = root()
         self.pathCount = pathCount
         self.pathElement = pathElement
         self.pathPop = pathPop
     }
 
     @MainActor public init(@ViewBuilder root: () -> Root) where Data == NavigationPath {
-        self.init(root: root(), pathCount: { 0 }, pathElement: { _ in nil }, pathPop: { _ in })
+        self.init(root: root, pathCount: { 0 }, pathElement: { _ in nil }, pathPop: { _ in })
     }
 
     @MainActor public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) where Data == NavigationPath {
-        self.init(root: root(),
+        self.init(root: root,
                   pathCount: { path.wrappedValue.count },
                   pathElement: { index in
                       let values = path.wrappedValue.elements
@@ -257,7 +237,7 @@ private struct EncoreNavigationStackHost<Root: View>: View {
     }
 
     @MainActor public init(path: Binding<Data>, @ViewBuilder root: () -> Root) where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
-        self.init(root: root(),
+        self.init(root: root,
                   pathCount: { path.wrappedValue.count },
                   pathElement: { index in
                       let values = path.wrappedValue
@@ -460,7 +440,8 @@ extension View {
 
     nonisolated public func navigationDestination<D: Hashable, C: View>(for data: D.Type,
                                                                          @ViewBuilder destination: @escaping (D) -> C) -> some View {
-        modifier(EncoreNavigationDestinationModifier(dataType: data, destination: destination))
+        encoreNavigationBuildStack.last?.register(data, destination: destination)
+        return self
     }
 }
 

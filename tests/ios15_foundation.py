@@ -112,9 +112,9 @@ class UrlTrialTests(unittest.TestCase):
         self.assertIn(cover + 'QOMQ', forced)
         ios16 = (root / 'shims/missing/swiftui/Ios16.swift').read_text()
         self.assertIn('EncoreDeferredFullScreenCover', ios16)
-        self.assertIn('final class EncoreNavigationRegistry: ObservableObject', ios16)
-        self.assertIn('@StateObject private var registry', ios16)
-        self.assertIn('.environment(\\.encoreNavigationRegistry, registry)', ios16)
+        self.assertIn('final class EncoreNavigationRegistry', ios16)
+        self.assertIn('encoreNavigationBuildStack.last?.register', ios16)
+        self.assertIn('let destination = found ?? registry.destination(for: element)', ios16)
 
 
 if __name__ == '__main__':
