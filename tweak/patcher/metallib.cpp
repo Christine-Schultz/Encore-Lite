@@ -1063,7 +1063,7 @@ Bytes convertBlob(const Bytes &blob) {
     Arena arena;
     Module m = parseBitcode(slice(blob, offset, (size_t)offset + size), arena);
     Item *mod = moduleBlock(m);
-    for (Item *it : mod->items) if (it->isRecord() && it->code == 2) it->ops = bytesOf("air64-apple-ios16.7.0");
+    for (Item *it : mod->items) if (it->isRecord() && it->code == 2) it->ops = bytesOf("air64-apple-ios16.0.0");
     stripAttributes(mod);
     poisonToUndef(mod);
     rewriteModule(m, mod, arena);
@@ -1183,7 +1183,7 @@ MetallibResult encore_retarget_metallib(const std::vector<uint8_t> &data) {
         }
         if (!result.converted) return result;
         store<uint16_t>(L.header, 8, 7);                // an AIR 2.5 library
-        store<uint16_t>(L.header, 0x0c, 16); store<uint16_t>(L.header, 0x0e, 7);
+        store<uint16_t>(L.header, 0x0c, 16); store<uint16_t>(L.header, 0x0e, 0);
         result.data = writeLibrary(L);
     } catch (const std::exception &e) {
         result.data.clear(); result.converted = 0; result.reasons.push_back(e.what());
