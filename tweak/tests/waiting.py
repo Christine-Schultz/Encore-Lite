@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory() as folder:
     cases = {
         'encrypted, needs 18': (app('a'), 1), 'encrypted, needs 17': (app('b', '17.0'), 1),
         'thinned for 18, runs here': (app('t', code=program(1, built=10)), 0),
-        'patched': (app('c', code=program(0)), 0), 'supports 16': (app('d', '16.3.1'), 0), 'needs 26': (app('e', '26.0'), 0),
+        'patched': (app('c', code=program(0)), 0), 'supports 16': (app('d', '16.3.1'), 0), 'needs 26': (app('e', '26.0'), 1),
         'from Apple': (app('f', identifier='com.apple.x'), 0), 'given up': (app('g'), 0), 'failed': (app('r'), 2), 'failed, patched since': (app('s', code=program(0)), 0),
         'no program': (app('h', code=None), 0), 'cut off': (app('i', code=program(1)[:40]), 0), 'not a program': (app('j', code=b'x' * 99), 0),
         'decrypted': (app('n', code=program(0), identifier='marked'), 1), 'decrypted, for 14': (app('o', '14.0', program(0), 'marked'), 1),

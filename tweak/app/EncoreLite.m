@@ -1412,8 +1412,7 @@ static NSString *const kClear = @"logs";    // a request without an app
     }
     if ([state isEqual:@"failed"]) { *color = UIColor.systemRedColor; return [NSString stringWithFormat:EL(@"status.failed"), ELReason(text(app[@"reason"]))]; }
     if ([state isEqual:@"changed"]) { *color = UIColor.systemOrangeColor; return EL(@"status.changed"); }
-    return @{@"waiting": EL(@"status.waiting"), @"restored": EL(@"status.restored"), @"elsewhere": EL(@"status.elsewhere"), @"runs": EL(@"status.runs"),
-             @"unsupported": [NSString stringWithFormat:EL(@"status.unsupported"), text(app[@"minimum"])]}[state] ?: EL(@"status.unreadable");
+    return @{@"waiting": EL(@"status.waiting"), @"restored": EL(@"status.restored"), @"elsewhere": EL(@"status.elsewhere"), @"runs": EL(@"status.runs")}[state] ?: EL(@"status.unreadable");
 }
 - (NSInteger)kind:(NSInteger)section { return _sections[section].integerValue; }
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)table { return _sections.count; }

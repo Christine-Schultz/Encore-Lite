@@ -1,5 +1,6 @@
-// EncoreLaunch: say that an app is still being adapted, or could not be, instead of letting it crash without a word.
+// EncoreLaunch: show that an app is still being adapted, or say that it could not be, instead of letting it crash without a word.
 //
+// Its icon goes on looking as it does during a download, with the ring that fills, until encore-patch has finished with it.
 // Loaded into SpringBoard. An app that needs a newer iOS stops at launch until encore-patch has replaced its program, and opening it
 // meanwhile disturbs the decryption, which launches it too. The decryption's own launches are suspended ones and pass.
 #import "Waiting.h"
@@ -7,11 +8,13 @@
 #import "../System.h"
 #include <dlfcn.h>
 #include <errno.h>
+#include <math.h>
 #include <notify.h>
 #include <signal.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <os/log.h>
+#include <sys/stat.h>
 
 static id get(id object, const char *name) {
     SEL s = sel_registerName(name);
@@ -58,7 +61,133 @@ static void explain(NSString *header, NSString *message, NSString *app) {
     });
 }
 
-static BOOL held(id application) {
+// ---- the ring on the icon ----
+//
+// An icon view asks its icon (SBLeafIcon) how far the download is, and the icon asks the app. An app that is installed (SBApplication) does not
+// answer that, so it is none. Here the icon answers for an app that waits. What the App Store itself says about a download comes first.
+// Everything is on the main thread, except looking at the files.
+
+enum { ProgressNone, ProgressWaiting, ProgressLoading };        // SpringBoardHome's numbers
+
+@interface EncoreLook : NSObject { @public BOOL waits, looking, fresh; NSTimeInterval looked; double span; time_t since; }
+@end
+@implementation EncoreLook
+@end
+
+static const double kDownload = 0.6;                            // of the ring
+static BOOL rings;                                              // whether icons can show it: otherwise a tap is answered with words
+static NSHashTable *iconViews;
+static NSMutableDictionary<NSString *, EncoreLook *> *looks;    // by the path of the app
+static NSTimer *ticks;
+
+static NSString *pathOf(id application) {
+    NSURL *url = get(application, "bundleURL");
+    return [url isKindOfClass:NSURL.class] ? url.path : nil;
+}
+static NSString *pathOfIcon(id icon) { return pathOf(get(icon, "application")); }
+static void redraw(NSString *path) {
+    SEL update = sel_registerName("_updateProgressAnimated:");
+    for (id view in iconViews.allObjects) if (!path || [pathOfIcon(get(view, "icon")) isEqual:path]) ((void (*)(id, SEL, BOOL))objc_msgSend)(view, update, YES);
+}
+static void look(NSString *path);
+static void tick(void) {
+    BOOL any = NO;
+    for (NSString *path in looks.allKeys) if (looks[path]->waits) { any = YES; look(path); redraw(path); }
+    if (!any) { [ticks invalidate]; ticks = nil; }
+}
+static void look(NSString *path) {
+    static dispatch_queue_t queue; static dispatch_once_t once;
+    dispatch_once(&once, ^{ queue = dispatch_queue_create("dev.encore.launch.look", dispatch_queue_attr_make_with_qos_class(DISPATCH_QUEUE_SERIAL, QOS_CLASS_UTILITY, 0)); });
+    EncoreLook *one = looks[path];
+    if (!one) looks[path] = one = [EncoreLook new];
+    if (one->looking) return;
+    one->looking = YES;
+    dispatch_async(queue, ^{ @autoreleasepool {
+        const BOOL waits = encoreWaits(path, ENCORE_LAUNCH_STATE, ENCORE_LAUNCH_MARKS);
+        time_t since = 0; double span = 60; BOOL fresh = YES;
+        if (waits) {
+            struct stat st;             // its folder is made when it is installed, so a restart of SpringBoard does not begin again
+            since = stat(path.stringByDeletingLastPathComponent.fileSystemRepresentation, &st) ? time(NULL) : st.st_birthtimespec.tv_sec;
+            if (time(NULL) - since > 1800) { since = time(NULL); fresh = NO; }         // it was there for long, and is patched only now
+            // Those for iOS 26 and later are decrypted another way. For the first one of an account that takes minutes.
+            id minimum = [NSDictionary dictionaryWithContentsOfFile:[path stringByAppendingPathComponent:@"Info.plist"]][@"MinimumOSVersion"];
+            if ([minimum isKindOfClass:NSString.class] && [minimum intValue] >= 26) span = 120;
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            const BOOL changed = one->waits != waits;
+            one->looking = NO; one->looked = NSProcessInfo.processInfo.systemUptime; one->waits = waits;
+            if (waits && changed) { one->since = since; one->span = span; one->fresh = fresh; }
+            if (waits && !ticks) ticks = [NSTimer scheduledTimerWithTimeInterval:1 repeats:YES block:^(NSTimer *timer) { tick(); }];
+            if (changed) redraw(path);
+        });
+    } });
+}
+// What is known, without waiting for it: a view that asked too early is drawn again.
+static EncoreLook *waitingIcon(id icon) {
+    if (!NSThread.isMainThread) return nil;
+    NSString *path = pathOfIcon(icon);
+    if (![path containsString:@"/containers/Bundle/Application/"]) return nil;
+    EncoreLook *one = looks[path];
+    if (!one || NSProcessInfo.processInfo.systemUptime - one->looked > 2) look(path);
+    return one && one->waits ? one : nil;
+}
+// How long it takes is not known. This goes on ever more slowly and never says that it is done.
+static double filled(EncoreLook *one) {
+    const double seconds = MAX(0, difftime(time(NULL), one->since));
+    const double from = one->fresh ? kDownload : 0.05;
+    return from + (0.97 - from) * seconds / (seconds + one->span);
+}
+// The download fills only the first part, for the ring not to go back when the patching begins. Which apps will need that is not known yet: the
+// others are done a little earlier than it looked.
+static BOOL sharesRing(id icon) {
+    NSString *identifier = get(icon, "applicationBundleID");
+    return [identifier isKindOfClass:NSString.class] && identifier.length && !ELAppleIdentifier(identifier) && access("/private/var/tmp/encore-installer.off", F_OK);
+}
+static BOOL has(const char *cls, const char *name) { return class_getInstanceMethod(objc_getClass(cls), sel_registerName(name)) != NULL; }
+static void hookIcons(void) {
+    if (!has("SBLeafIcon", "progressState") || !has("SBLeafIcon", "progressPercent") || !has("SBLeafIcon", "isProgressPaused")
+        || !has("SBIconView", "_updateProgressAnimated:") || !has("SBIconView", "icon") || !has("SBHApplicationIcon", "application")) return;
+    iconViews = [NSHashTable weakObjectsHashTable]; looks = [NSMutableDictionary dictionary];
+    __block IMP state = NULL, percent = NULL, paused = NULL, update = NULL;
+    SEL stateName = sel_registerName("progressState"), percentName = sel_registerName("progressPercent"), pausedName = sel_registerName("isProgressPaused"),
+        updateName = sel_registerName("_updateProgressAnimated:");
+    // The views first: without them nothing would be drawn again when the app is ready.
+    update = hook("SBIconView", "_updateProgressAnimated:", "v@:B", ^(id self, BOOL animated) {
+        [iconViews addObject:self];
+        ((void (*)(id, SEL, BOOL))update)(self, updateName, animated);
+    });
+    if (!update) return;
+    percent = hook("SBLeafIcon", "progressPercent", "d@:", ^double(id self) {
+        const long long own = state ? ((long long (*)(id, SEL))state)(self, stateName) : ProgressLoading;
+        EncoreLook *one = own == ProgressNone ? waitingIcon(self) : nil;
+        if (one) return filled(one);
+        const double real = ((double (*)(id, SEL))percent)(self, percentName);
+        return own != ProgressNone && sharesRing(self) ? real * kDownload : real;
+    });
+    paused = hook("SBLeafIcon", "isProgressPaused", "B@:", ^BOOL(id self) {
+        const long long own = state ? ((long long (*)(id, SEL))state)(self, stateName) : ProgressLoading;
+        return own == ProgressNone && waitingIcon(self) ? NO : ((BOOL (*)(id, SEL))paused)(self, pausedName);
+    });
+    if (!percent || !paused) return;
+    state = hook("SBLeafIcon", "progressState", "q@:", ^long long(id self) {
+        const long long own = ((long long (*)(id, SEL))state)(self, stateName);
+        return own == ProgressNone && waitingIcon(self) ? ProgressLoading : own;
+    });
+    rings = state != NULL;
+    // encore-patch says when it begins and ends, and what it gave up: icons that are on the screen do not ask again by themselves.
+    static int changes;
+    notify_register_dispatch("dev.px86.encore-lite.waiting", &changes, dispatch_get_main_queue(), ^(int token) {
+        NSMutableSet *shown = [NSMutableSet set];
+        for (id view in iconViews.allObjects) { NSString *path = pathOfIcon(get(view, "icon")); if ([path containsString:@"/containers/Bundle/Application/"]) [shown addObject:path]; }
+        for (NSString *path in shown) look(path);
+        for (NSString *path in looks.allKeys) if (![shown containsObject:path] && !looks[path]->looking) [looks removeObjectForKey:path];     // deleted, or not on a page
+    });
+}
+
+// ---- opening ----
+
+// `ring`: it was opened from its icon, which shows that it is not ready.
+static BOOL held(id application, BOOL ring) {
     NSURL *url = get(application, "bundleURL");
     if (![url isKindOfClass:NSURL.class]) return NO;
     const BOOL waits = encoreWaits(url.path, ENCORE_LAUNCH_STATE, ENCORE_LAUNCH_MARKS);
@@ -66,7 +195,8 @@ static BOOL held(id application) {
     if (!waits && !failure) return NO;
     NSString *name = get(application, "displayName");
     if (![name isKindOfClass:NSString.class] || !name.length) name = url.lastPathComponent.stringByDeletingPathExtension;
-    if (waits) explain([NSString stringWithFormat:ELText(@"“%@” Is Not Ready Yet", @"“%@”尚未准备就绪"), name],
+    if (waits && ring && rings) look(url.path);
+    else if (waits) explain([NSString stringWithFormat:ELText(@"“%@” Is Not Ready Yet", @"“%@”尚未准备就绪"), name],
                        [NSString stringWithFormat:ELText(@"Encore Lite is still adapting it for %@. This usually takes about a minute. Try again shortly.",
                                                          @"Encore Lite 正在为此 App 适配 %@。通常需要约一分钟，请稍后再试。"), ELSystemName()], url.path);
     // It opens all the same, and most likely closes at once: say why.
@@ -103,6 +233,7 @@ static void watchWithoutHooks(int pid, int looks) {
 __attribute__((constructor)) static void start(void) {
     @autoreleasepool {
         if (!ELSystemHere()) return;
+        hookIcons();
         static int notices;
         notify_register_dispatch("dev.px86.encore-lite.no-hooks", &notices, dispatch_get_main_queue(), ^(int token) {
             uint64_t pid = 0;
@@ -112,7 +243,7 @@ __attribute__((constructor)) static void start(void) {
             const char *name = "activateApplication:fromIcon:location:activationSettings:actions:"; SEL s = sel_registerName(name);
             __block IMP old = NULL;
             old = hook("SBUIController", name, "v@:@@@@@", ^(id self, id application, id icon, id location, id settings, id actions) {
-                if (!held(application)) ((void (*)(id, SEL, id, id, id, id, id))old)(self, s, application, icon, location, settings, actions);
+                if (!held(application, YES)) ((void (*)(id, SEL, id, id, id, id, id))old)(self, s, application, icon, location, settings, actions);
             });
         }
         {   // Everything that asks SpringBoard: the App Store's Open button, Spotlight, links.
@@ -128,11 +259,11 @@ __attribute__((constructor)) static void start(void) {
                     id controller = get(objc_getClass("SBApplicationController"), "sharedInstanceIfExists"), identifier = get(request, "bundleIdentifier");
                     SEL find = sel_registerName("applicationWithBundleIdentifier:");
                     id application = identifier && [controller respondsToSelector:find] ? ((id (*)(id, SEL, id))objc_msgSend)(controller, find, identifier) : nil;
-                    if (application && held(application)) { if (completion) completion(nil); return; }
+                    if (application && held(application, NO)) { if (completion) completion(nil); return; }
                 }
                 ((void (*)(id, SEL, id, id, id))old)(self, s, service, request, completion);
             });
         }
-        os_log(OS_LOG_DEFAULT, "EncoreLaunch: loaded");
+        os_log(OS_LOG_DEFAULT, "EncoreLaunch: loaded (icons=%d)", (int)rings);
     }
 }

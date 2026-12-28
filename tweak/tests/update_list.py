@@ -17,8 +17,7 @@ START = r'''
 #include <unistd.h>
 static BOOL off, fails, silent; static int asked; static void (^held)(id, NSError *);
 #define access(path, mode) (off ? 0 : -1)
-typedef enum { ELDecryptDayOff, ELDecryptDayNewest, ELDecryptDayAll } ELDecryptDayMode;
-static ELDecryptDayMode ELDecryptDay(void) { return ELDecryptDayOff; }
+static int ELDecryptDayOn(void) { return 0; }
 static NSString *const kSpoofOff = @"/unused";
 @interface ASDUpdatesService : NSObject
 @end
@@ -74,7 +73,7 @@ int main(int argc, char **argv) { @autoreleasepool {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults; [defaults removeObjectForKey:key];
     forgetOldUpdates();                         // while the daemon has it open
     assert(count(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 0 && count(db, "SELECT count(*) FROM app_updates") == 2);
-    assert(count(db, "SELECT count(*) FROM mapi_app_update") == 1 && [[defaults stringForKey:key] isEqual:@"18.7"]);
+    assert(count(db, "SELECT count(*) FROM mapi_app_update") == 1 && [[defaults stringForKey:key] isEqual:@"27.2"]);
     assert(!sqlite3_exec(db, fill, NULL, NULL, NULL)); forgetOldUpdates();     // the version is the same: a new list is only added to
     assert(count(db, "SELECT count(*) FROM app_updates WHERE update_state = 0") == 2);
     [defaults setObject:@"17.2.1" forKey:key]; forgetOldUpdates();

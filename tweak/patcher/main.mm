@@ -23,6 +23,8 @@
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
 #import <Security/Security.h>
+#include <notify.h>
+#include <pwd.h>
 #include <TargetConditionals.h>
 #include <copyfile.h>
 #include <dlfcn.h>
@@ -110,6 +112,8 @@ static NSString *const kHelper = jailbreakPath(@"/usr/libexec/encore-lite/decryp
 static NSString *const kDecryptV5 = jailbreakPath(@"/usr/libexec/encore-lite/encore-decrypt");
 static NSString *const kHermesBin = jailbreakPath(@"/usr/libexec/encore-lite/hermes");
 static const char *const kHermesURL = "https://repo.px86.dev/encore-lite/hermes-arm64";
+// It runs as root, so only this one build of it is accepted. Change it together with the file on the server.
+static const char *const kHermesSHA256 = "d97f86a7bf63d9f5c109eb255471ed486caf9568167c41752cbd114a87d31974";
 static NSString *const kDecryptLog = jailbreakPath(@"/var/log/encore-decrypt.log");
 #if TARGET_OS_OSX
 static NSString *const kSigner = @"/opt/homebrew/bin/ldid";                // tests
@@ -1047,18 +1051,35 @@ static NSString *storeStorefront(void) {
     return [v isKindOfClass:NSString.class] ? v : nil;
 }
 
+static const int kNoSession = 90;
 // Decrypt a v5 (iOS 26/27) app on-device with hermes, into `work` (producing work/<app>).
 static int decryptV5(const App &a, NSString *work, NSString *log) {
     NSString *token = storeToken(), *dsid = storeDSID(), *storefront = storeStorefront();
-    if (!token.length || !dsid.length || !storefront.length) { say(@"  no StoreServices session on the device"); return 90; }
+    if (!token.length || !dsid.length || !storefront.length) return kNoSession;
+    // launchd gives its jobs no HOME. hermes keeps there what it made for this account, which takes minutes to make.
+    if (const struct passwd *me = getpwuid(geteuid()); me && me->pw_dir) setenv("HOME", me->pw_dir, 0);
     setenv("HERMES_TOKEN", token.UTF8String, 1);
     setenv("HERMES_DSID", dsid.UTF8String, 1);
     setenv("HERMES_STOREFRONT", storefront.UTF8String, 1);
     setenv("HERMES_BIN", kHermesBin.UTF8String, 1);
     setenv("HERMES_URL", kHermesURL, 1);
+    setenv("HERMES_SHA256", kHermesSHA256, 1);
     int status = run(@[kDecryptV5, a.path, work], log);
     unsetenv("HERMES_TOKEN"); unsetenv("HERMES_DSID"); unsetenv("HERMES_STOREFRONT");
     return status;
+}
+
+// Apps for iOS 26 may use what an A13 has. In a decrypted copy, whose programs are all signed again.
+static void fitProcessor(NSString *app) {
+    int knows = 0; size_t size = sizeof knows;
+    if (!sysctlbyname("hw.optional.arm.FEAT_LRCPC", &knows, &size, nullptr, 0) && knows) return;
+    for (NSString *rel in filesBelow(app)) @autoreleasepool {
+        NSString *path = [app stringByAppendingPathComponent:rel]; struct stat st;
+        if (!looksLikeMacho(path) || stat(path.fileSystemRepresentation, &st)) continue;
+        Bytes program = readFile(path);
+        if (encore_is_encrypted(program)) continue;
+        if (const size_t count = encore_replace_ldapr(program)) { writeFile(path, program.data(), program.size(), &st); say(@"  %@: %zu instructions replaced that this phone does not have", rel, count); }
+    }
 }
 
 // `settle`: accept libraries that could not be decrypted. The app may not need them at launch.
@@ -1112,6 +1133,7 @@ static void patchApp(const App &a, bool settle = false) {
             working.setStep(@"Decrypting");
             say(@"  decrypting (iOS %d FairPlay)", a.major);
             int status = decryptV5(a, work, log);
+            if (status == kNoSession) fail(@"nobody is signed in to the App Store");
             if (status || encore_is_encrypted(readFile([copy stringByAppendingPathComponent:a.executable]))) fail(@"decryption failed (%d)", status);
             decrypted = true;   // hermes decrypted every program; sign them all, like a decrypt.day app
         } else {
@@ -1129,6 +1151,8 @@ static void patchApp(const App &a, bool settle = false) {
             Bytes part = arm64Part(readFile(path));
             if (!part.empty()) writeFile(path, part.data(), part.size(), &st);
         }
+
+        if (decrypted) fitProcessor(copy);
 
         RewriteSettings settings = settingsFrom(kData, kCompat);
         std::set<std::string> libraries;
@@ -1483,7 +1507,7 @@ static bool outdated(const App &a, NSDictionary *record) {
 // How failures.plist names the update of a patched app.
 static NSString *updateOf(const App &a, NSString *adapter) { return [NSString stringWithFormat:@"%@ %@", buildOf(a), adapter]; }
 
-// What the control app shows. `state`: unsupported, waiting, restored, failed, patched, outdated (patched by a version
+// What the control app shows. `state`: waiting, restored, failed, patched, outdated (patched by a version
 // that did it differently or had other libraries; with a `reason` if the update failed), elsewhere, changed or unreadable.
 // Always about what is installed now, and by one thread at a time (NewApps): an older list must not replace a newer one.
 static void report() {
@@ -1505,7 +1529,6 @@ static void report() {
         if (runs) state = @"runs";
         else if (c == Patched) state = old ? @"outdated" : ours ? @"patched" : @"elsewhere";
         else if (c == Foreign) state = @"changed";
-        else if (a.major >= 26 && !a.decrypted) state = @"unsupported";
         else if (c == Store) state = [skipped containsObject:a.identifier] ? @"restored" : failed ? @"failed" : @"waiting";
         NSMutableDictionary *entry = [@{@"id": a.identifier, @"name": a.name, @"minimum": a.minimum, @"state": state, @"restorable": @(ours && c != Store && !record[@"discarded"]),
                                         @"kept": @(keptBytes(a.identifier))} mutableCopy];
@@ -1532,6 +1555,7 @@ static void publish(const std::vector<App> &apps, NSArray *skipped, NSDictionary
     }
     [@{@"left": left, @"failed": failed, @"waits": waits} writeToFile:kLaunchState atomically:YES];
     chmod(kLaunchState.fileSystemRepresentation, 0644);
+    notify_post("dev.px86.encore-lite.waiting");           // EncoreLaunch: which icons show the ring
     [names writeToFile:statePath(@"names.plist") atomically:YES];       // of what is installed, for the list in the control app
     for (NSString *name in @[@"names.plist", @"failures.plist", @"skip.plist", @"versions.plist"]) share(name);
     report();
@@ -1572,7 +1596,7 @@ static void watchForStop(const App &a) {
         for (int was = Stoppable; sStop != Finishing; was = Stoppable, usleep(200000)) @autoreleasepool {
             if (![requestFor(a.identifier) isEqual:@"stop"] || !sStop.compare_exchange_strong(was, Stopping)) continue;
             bool decrypts;
-            { std::lock_guard<std::mutex> lock(sChildLock); decrypts = sChild && sChildDecrypts; if (sChild) kill(sChild, SIGKILL); }
+            { std::lock_guard<std::mutex> lock(sChildLock); decrypts = sChild && sChildDecrypts; if (sChild) { kill(-sChild, SIGKILL); kill(sChild, SIGKILL); } }      // encore-decrypt leads a group with hermes in it
             // The helper had the app started. That may still be on its way.
             for (int i = 0; decrypts && i < 10; i++) { stopApp(a); usleep(100000); }
             _exit(kStopCode);
@@ -1854,7 +1878,7 @@ static bool automaticPass() {
     // New apps first: those patched by an older version work already.
     std::vector<std::pair<App, bool>> todo;
     auto stopped = [&](const App &a) { return [failures[a.identifier][@"reason"] isEqual:kStopped]; };       // last: it may happen again
-    for (bool update : {false, true}) for (bool late : {false, true}) for (auto &a : apps) if (stopped(a) == late && (a.needsNewer || (a.decrypted && !update)) && (a.major < 26 || a.decrypted) && ![skipped containsObject:a.identifier]) todo.push_back({a, update});
+    for (bool update : {false, true}) for (bool late : {false, true}) for (auto &a : apps) if (stopped(a) == late && (a.needsNewer || (a.decrypted && !update)) && ![skipped containsObject:a.identifier]) todo.push_back({a, update});
     bool chosen = false;
     for (auto &[a, update] : todo) @autoreleasepool {
         if (serveRequests()) {              // somebody waits for those: not only after all the others
@@ -2078,7 +2102,7 @@ int main(int argc, char **argv) {
                     if (!a.needsNewer) continue;
                     Condition c = conditionOf(a);
                     printf("%-28s %-38s iOS %-6s %s\n", a.name.UTF8String, a.identifier.UTF8String, a.minimum.UTF8String,
-                        a.major >= 26 && !a.decrypted ? "cannot run" : c == Store ? "not patched" : c == Patched ? (recordOf(a.identifier) ? "patched" : "patched elsewhere") : "changed by something else");
+                        c == Store ? "not patched" : c == Patched ? (recordOf(a.identifier) ? "patched" : "patched elsewhere") : "changed by something else");
                 }
                 return 0;
             }

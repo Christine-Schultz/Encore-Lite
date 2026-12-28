@@ -8,6 +8,15 @@
 // demand (HERMES_URL) and cached (HERMES_BIN) so it is not bundled in the package.
 package main
 
+/*
+#include <errno.h>
+#include <stdint.h>
+extern int memorystatus_control(uint32_t command, int32_t pid, uint32_t flags, void *buffer, size_t size);
+// 6: set the task limit, as raiseMemoryLimit in patcher/main.mm does. 0 or errno.
+static int raise_limit(int32_t pid, uint32_t megabytes) { return memorystatus_control(6, pid, megabytes, 0, 0) ? errno : 0; }
+*/
+import "C"
+
 import (
 	"archive/zip"
 	"crypto/sha256"
@@ -19,6 +28,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -27,6 +37,8 @@ func main() {
 		fmt.Fprintln(os.Stderr, "usage: encore-decrypt <app-path> <out-dir>")
 		os.Exit(2)
 	}
+	// A group of its own, so that encore-patch can end hermes together with this when the user presses Stop.
+	_ = syscall.Setpgid(0, 0)
 	appPath := filepath.Clean(os.Args[1])
 	outDir := os.Args[2]
 	appName := filepath.Base(appPath)
@@ -47,7 +59,14 @@ func main() {
 	cmd := exec.Command(hermes, "-o", decIPA, tmpIPA)
 	cmd.Env = os.Environ() // HERMES_TOKEN / HERMES_DSID / HERMES_STOREFRONT set by encore-patch
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
+	if err := cmd.Start(); err != nil {
+		fatal("hermes: %v", err)
+	}
+	// The children of a launchd job are killed at a few megabytes; the emulation needs several hundred.
+	if e := C.raise_limit(C.int32_t(cmd.Process.Pid), 1200); e != 0 {
+		fmt.Println("encore-decrypt: could not raise the memory limit:", syscall.Errno(e))
+	}
+	if err := cmd.Wait(); err != nil {
 		fatal("hermes decrypt: %v", err)
 	}
 	fmt.Println("encore-decrypt: extracting decrypted app")

@@ -13,7 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-// Everything Apple added from iOS 16.1 to 18 (scripts/gen_newer_selectors.py), sorted. Includes AppSelectorGaps.inc.
+// Everything Apple added from iOS 16.1 to 27 (scripts/gen_newer_selectors.py), sorted. Includes AppSelectorGaps.inc.
 static const char *const kSelectors[] = {
 #include "NewerSelectors.inc"
 };

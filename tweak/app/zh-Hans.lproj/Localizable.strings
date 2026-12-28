@@ -65,7 +65,6 @@
 "status.waiting" = "等待打补丁";
 "status.restored" = "App Store 原版，已跳过";
 "status.elsewhere" = "已由其他工具打补丁";
-"status.unsupported" = "需要 iOS %@，无法运行";
 "status.unreadable" = "无法读取";
 "step.updating" = "正在更新补丁…";
 "step.preparing" = "正在准备…";

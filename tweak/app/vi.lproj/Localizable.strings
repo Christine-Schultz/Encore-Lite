@@ -65,7 +65,6 @@
 "status.waiting" = "Đang chờ vá";
 "status.restored" = "Bản App Store, giữ nguyên";
 "status.elsewhere" = "Được vá bởi công cụ khác";
-"status.unsupported" = "Cần iOS %@, không chạy được";
 "status.unreadable" = "Không đọc được";
 "step.updating" = "Đang cập nhật…";
 "step.preparing" = "Đang chuẩn bị…";

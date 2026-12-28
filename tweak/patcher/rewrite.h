@@ -65,6 +65,9 @@ Bytes encore_redirect_runtime(Bytes original, bool own);
 uint64_t encore_header_size(const Bytes &data, const std::map<std::string, std::string> &paths);
 uint64_t encore_header_room(const Bytes &data);
 bool encore_is_encrypted(const Bytes &data);
+// Turns every LDAPR into the LDAR of the same registers, which orders memory more strictly and is as long; returns how many. Apps for iOS 26 are built
+// for an A13. An A11 does not know LDAPR, and ends the app at the first one (Antigravity).
+size_t encore_replace_ldapr(Bytes &d);
 // Throws std::runtime_error when there are no fixups. Entries of a program with classic fixups can only be read (format 0).
 ImportTable encore_parse_imports(const Bytes &data);
 // Symbols a library passes on from another one, each by itself, through its table of exports (format 4: only the library can be changed).

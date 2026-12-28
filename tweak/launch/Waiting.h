@@ -65,7 +65,6 @@ static BOOL encoreWaitsOn(NSString *app, NSString *state, NSString *marks, uint3
     // The mark names the copy that is being replaced, if there is one.
     NSString *replaced = [NSString stringWithContentsOfFile:[marks stringByAppendingPathComponent:identifier] encoding:NSUTF8StringEncoding error:nil];
     if (!encrypted && replaced && ![plain(replaced) isEqual:plain(app)]) return YES;
-    if (required >= (26u << 16)) return NO;             // encrypted in a way iOS 16 cannot open: nobody will patch it
     // Keep this in sync with installedApps in patcher/main.mm.
     // Except for those whose libraries need a newer iOS, or that were patched before: it names them.
     if ([waits isKindOfClass:NSArray.class]) for (NSString *path in waits) if ([path isKindOfClass:NSString.class] && [plain(path) isEqual:plain(app)]) return encrypted;

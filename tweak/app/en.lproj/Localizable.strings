@@ -65,7 +65,6 @@
 "status.waiting" = "Waiting to be patched";
 "status.restored" = "App Store version, left alone";
 "status.elsewhere" = "Patched by something else";
-"status.unsupported" = "Needs iOS %@, cannot run";
 "status.unreadable" = "Cannot be read";
 "step.updating" = "Updating…";
 "step.preparing" = "Preparing…";
