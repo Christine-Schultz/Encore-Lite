@@ -115,6 +115,9 @@ class UrlTrialTests(unittest.TestCase):
         self.assertIn('final class EncoreNavigationRegistry', ios16)
         self.assertIn('encoreNavigationBuildStack.last?.register', ios16)
         self.assertIn('let destination = registry.destination(for: element)', ios16)
+        widget_family = (root / 'shims/older15/runtime/WidgetFamily.c').read_text()
+        self.assertIn('_$s9WidgetKit0A6FamilyO17accessoryCircularyA2CmFWC', widget_family)
+        self.assertIn('_$s9WidgetKit0A6FamilyO20accessoryRectangularyA2CmFWC', widget_family)
 
 
 if __name__ == '__main__':
