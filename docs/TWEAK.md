@@ -34,7 +34,8 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
    binaries and shader libraries, signs them, keeps the originals and replaces the files. A failure is tried three times.
 3. `EncoreCellular` ([source](../tweak/cellular/EncoreCellular.m)), in CommCenter, keeps apps with extensions of kinds iOS 16 does not know from
    ending the service that runs the modem. On RootHide, tweak injection has to be on for CommCenter.
-4. `EncoreApps16` and the smaller libraries provide what the apps ask for. `widget-memory` raises the widgets' memory limit. On RootHide it is signed
+4. `EncoreApps16` and the smaller libraries provide what the apps ask for. `widget-memory` raises the widgets' memory limit. iOS sets its own again
+   whenever it wakes a widget, so the limits are read every 50 ms; processes are listed only after one was started (issue 136). On RootHide it is signed
    with entitlements of its own ([widget-memory.plist](../tweak/package/widget-memory.plist)): without them it runs in an app's sandbox and sees no widget.
 
 The app does not open until step 2 has finished, about 20 to 60 seconds after the download, or longer when others are in line before it.
@@ -53,6 +54,9 @@ alone ("Don't Patch This App", for one that works on iOS 16 although it asks for
 `/private/var/tmp/encore-choices`, with `adapt`, `leave`, `discard` or `libraries` in it (or `clean`, `clear-logs`), and launchd starts
 `encore-patch auto`. That says what there is in `status.plist`, what it is doing in `working.plist` and how a request ended in `result.plist`,
 all in its state folder. While `.manual` is in the folder of requests, patched apps are only updated when that is asked for.
+
+The log names, for each program, the functions that got a stand-in which returns zero (`stand-in:`) and what nothing provides (`nothing provides:`). The
+second kind is NULL in the app: when one ends at address 0, look there first. Strava's crash (issue 128) was in that list.
 
 The log is `/var/log/encore-patch.log`; originals are in `/var/lib/encore-lite` (rootless: `/var/jb/var/log/encore-patch.log` and
 `/var/root/Library/encore-lite`). Removing the package restores every app it
@@ -81,6 +85,16 @@ was not at hand.
 When the package is updated, `encore-patch auto` also brings the apps up to date that an older version adapted. A name the older library
 lacked was bound to nothing in them, so they would never see what the new one adds. They are rewritten from the files on the phone,
 without decrypting them again, in a few seconds each, and stay as they were if anything fails. An app that was adapted from a Mac against `EncoreApps16` stops working then, because the library belongs to the package.
+
+A library that stays encrypted only stops an app that loads it at launch. One that is loaded when the app asks for it is left as it is, and what needs it
+does not work (`loadedAtLaunch` in `main.mm`, issue 154: one of ChatGPT's, on an iPhone 8).
+
+On a rootless jailbreak the state folder is in root's home folder, and on some phones the control app is not let in there: it said "Looking for apps" and
+nothing else (issue 143). The lists are in `/var/jb/var/lib/encore-lite` as well since 0.5.6, and the app reads them there if it has to. Export Logs says what
+is in the way. No such phone was at hand: `tweak/tests/state.py` checks that the lists are there.
+
+The jailbreak is hidden from the app, not from tweaks in it (`JailbreakHiding.m`). Until 0.5.5 a tweak that looked for its files once the app was running
+found nothing. Tried with FLEX, injected by ElleKit into Todoist and put into Strava itself.
 
 On a rootful jailbreak the libraries are at the paths apps name, except `ImagePlayground` and `ContactProvider`. `/System` is read-only on
 some of these jailbreaks, so they are in `/usr/lib/encore-lite`, and the apps' load commands are changed to that (0.3.2; before it, dpkg failed there).
@@ -193,7 +207,7 @@ the other, and these have to pass:
 - `tweak/tests/relocate.py`: the paths of the libraries that are not in `/System` on rootful jailbreaks.
 - `tweak/tests/waiting.py`: which apps `EncoreLaunch` holds back.
 - `tweak/tests/system17.py`: whatever patched and exported apps take from the libraries for iOS 17.0 to 17.3 is in them.
-- `tweak/tests/parity_metallib.py`: every shader library, byte for byte.
+- `tweak/tests/parity_metallib.py`: every shader library, byte for byte, and that those marked iOS 16.7 until 0.5.5 come out right when they are done again.
 - `tweak/tests/parity_macho.py`: every binary of twelve apps, byte for byte before signing.
 - `tweak/tests/parity_device.py`: the same apps on the phone, with its own probe and system libraries. Some imports are bound
   differently there, because the Mac's symbol stubs are incomplete; the test checks that each resolves to the same thing.

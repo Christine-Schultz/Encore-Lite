@@ -84,7 +84,7 @@ static uint32_t hostVersion() {
 }
 static NSString *jailbreakRoot() {
     if (ENCORE_JAILBREAK == ENCORE_ROOTFUL) return onPhone(@"");
-    if (ENCORE_JAILBREAK == ENCORE_ROOTLESS) return @"/var/jb";
+    if (ENCORE_JAILBREAK == ENCORE_ROOTLESS) return onPhone(@"/var/jb");
     static NSString *root = [] {
         char path[4096] = {0}; NSString *own = proc_pidpath(getpid(), path, sizeof path) > 0 ? @(path) : @"", *below = @"/usr/bin/encore-patch";
         return [own hasSuffix:below] ? [own substringToIndex:own.length - below.length] : @"/var/jb";
@@ -94,7 +94,7 @@ static NSString *jailbreakRoot() {
 static NSString *jailbreakPath(NSString *path) { return [jailbreakRoot() stringByAppendingString:path]; }
 
 // Backups and what was patched. On the volume of the apps, so that the kept files share their storage.
-static NSString *const kState = ENCORE_JAILBREAK == ENCORE_ROOTLESS ? @"/var/root/Library/encore-lite" : jailbreakPath(@"/var/lib/encore-lite");
+static NSString *const kState = ENCORE_JAILBREAK == ENCORE_ROOTLESS ? onPhone(@"/var/root/Library/encore-lite") : jailbreakPath(@"/var/lib/encore-lite");
 // Where the half for this iOS has its files.
 static const ELSystem *const kSystem = ELSystemHere() ?: &kSystem16;       // needsSystem() refuses an iOS that is neither
 static NSString *forSystem(NSString *path) {

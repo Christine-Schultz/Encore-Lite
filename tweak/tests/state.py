@@ -18,17 +18,23 @@ TOOL = Path(__file__).resolve().parents[2] / 'build/tweak/host/encore-patch'
 
 class Phone:
     def __init__(self, root, system='16'):
-        self.root, self.system, self.more = root, system, {}
+        self.root, self.system, self.more, self.tool = root, system, {}, TOOL
         self.apps, self.state = root / 'var/containers/Bundle/Application', root / 'var/lib/encore-lite'
         self.choices, self.log = root / 'private/var/tmp/encore-choices', root / 'var/log/encore-patch.log'
         for p in (self.apps / '.jbroot-0123', self.state.parent, self.choices.parent, self.log.parent):
             p.mkdir(parents=True)
 
+    def rootless(self):
+        self.tool, jb = TOOL.with_name('encore-patch-rootless'), self.root / 'var/jb'
+        self.state, self.shared = self.root / 'var/root/Library/encore-lite', jb / 'var/lib/encore-lite'
+        self.log = jb / 'var/log/encore-patch.log'
+        for p in (self.state.parent, self.shared.parent, self.log.parent): p.mkdir(parents=True)
+
     def auto(self):
         """As launchd starts it. Says whether it was a whole run: that takes four seconds at least."""
         began = time.time()
         with self.log.open('a') as log:
-            self.code = subprocess.run([TOOL, 'auto'], stdout=log, stderr=log, timeout=50,
+            self.code = subprocess.run([self.tool, 'auto'], stdout=log, stderr=log, timeout=50,
                                        env={**os.environ, 'ENCORE_TEST_ROOT': str(self.root), 'ENCORE_SYSTEM': self.system, **self.more}).returncode
         return time.time() - began > 3.5
 
@@ -245,8 +251,28 @@ def stopped(phone):
     assert phone.log.read_text().count('decrypting') == 1 and 'com.example.b' in plistlib.loads((phone.state / 'skip.plist').read_bytes())
 
 
+def shared(phone):
+    """Rootless: the lists are also where the control app can read them, if it is not let into root's folder (issue 143)."""
+    phone.rootless()
+    phone.app('A')
+    whole(phone, 'first')
+    lists = {p.name for p in phone.shared.iterdir()}
+    assert {'status.plist', 'names.plist'} <= lists and 'working.plist' not in lists, lists
+    assert phone.shared.stat().st_mode & 0o777 == 0o755 and all(p.stat().st_mode & 0o777 == 0o644 for p in phone.shared.iterdir())
+    for p in phone.shared.iterdir():
+        assert p.read_bytes() == (phone.state / p.name).read_bytes(), p.name
+    quiet(phone, 'rootless')
+    (phone.choices / 'com.example.a').write_text('leave')
+    whole(phone, 'a request')
+    assert plistlib.loads((phone.shared / 'skip.plist').read_bytes()) == ['com.example.a']
+    assert (phone.shared / 'result.plist').read_bytes() == (phone.state / 'result.plist').read_bytes()
+    for p in phone.shared.iterdir(): p.unlink()             # as before the first run of a version that has it
+    whole(phone, 'without the lists')
+    assert (phone.shared / 'status.plist').exists()
+
+
 def main():
-    cases = [(c, '16') for c in (stopped, anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (nowhere, late, arrival, anyway, stopped)]
+    cases = [(c, '16') for c in (shared, stopped, anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (nowhere, late, arrival, anyway, stopped)]
 
     def one(case):
         with tempfile.TemporaryDirectory(prefix='encore-state') as d:
