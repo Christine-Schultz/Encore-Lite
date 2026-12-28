@@ -227,6 +227,39 @@ adapts it if it needs iOS 17 or 18, and removes the mark. Until then EncoreLaunc
 EncoreStore also corrects buttons with both switches off: an app installed without App Store metadata has a download button there, though it
 is on the phone. It is recognized by its bundle identifier, whose current App Store name comes from Apple's lookup service.
 
+## The control app
+
+It has three tabs. "Apps" has the import of IPA files, the App Store's newer versions and the list: what is being patched first, then what failed or
+waits for an update, then the rest. Apps that run on this iOS without a patch (`runs`) are left out unless "Hide natively supported apps" is
+turned off in "Settings"; how many is said under the list. "Settings" has the switches, "Troubleshooting" the stored files, the previous versions and the logs.
+
+What is being done with an app can be stopped by tapping it (`stop` in `encore-choices`). `encore-patch one`, which works on that app alone, ends
+its helper, the app that was started for it and itself. That is possible until the first file of the app is changed (`finishing()`): a request that
+comes later finds the app patched and changes nothing. A stopped app is left alone until it is asked for again. An update on iOS 17 starts by
+putting the App Store's files back, so an app stopped then has those; an export or an update on iOS 16 leaves it as it was.
+
+"Delete App" has iOS uninstall the app with its data. `encore-patch` then forgets the files it kept.
+
+## Apps from an IPA file
+
+"Import External Decrypted IPA…" in the control app, or opening an IPA with Encore Lite in Files or another app, installs an app that is not from the App Store the way one from
+decrypt.day is installed: iOS's own installer, a mark, then encore-patch signs and adapts it. The choice of decrypt.day downloads does not matter for it.
+The app is in the list from the start and says there what is being done with it. It is patched before apps that wait for an update. The
+control app always asks first, and says so when the file would replace an installed app.
+
+Before it installs, it reads the IPA (`EncoreReadIPA` in `tweak/app/Install.m`) and refuses:
+
+- one that needs iOS 26 or later and is still encrypted. An encrypted one for an older iOS is patched like an app from the App Store, which works
+  only if this phone may open it;
+- Apple's own apps, and one whose program is missing, damaged, universal or 32-bit;
+- one for which there is too little space: twice its size and 300 MB.
+
+It works on a copy, which is deleted afterwards. What another app hands over is in the control app's `Documents/Inbox`; iOS lets it read that only
+if its program is signed with the bundle identifier (`tweak/app/build_app.sh`). An app that was left alone before is patched again. That an app installs does not mean
+that it opens: apps for iOS 26 count on parts of SwiftUI that the library for iOS 16 does not have. The one for iOS 17 has the most used
+of them (`tweak/ios17/compat/Glass17.swift` and the files ending in `26`): glass is a blurred material there, and what only tunes the bars of iOS 26 does
+nothing. `tweak/tests/ipa_files.py` checks the reading.
+
 ## Exporting an IPA
 
 "Export Patched IPA" in the control app, or `encore-patch export <bundle id>`, makes an IPA that runs without the package, and the control app opens the
