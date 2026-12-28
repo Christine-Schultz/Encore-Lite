@@ -79,13 +79,13 @@ behavior.
 - `tweak/ios15/parts.py` packages the 15.6 library and tables under
   `/usr/lib/encore-lite/15.6` and `/usr/share/encore-lite/15.6` for
   `iphoneos-arm64e`. Package firmware metadata accepts 15.6 only on RootHide;
-  encrypted input, EncoreStore/decrypt.day downloads, export, control app and
-  widget capacity remain disabled until ported. On Darwin 21 the widget helper
-  exits immediately (with a non-restarting launchd job), `postinst` loads the
-  patch daemon and restarts the installer and App Store services to load
-  `EncoreInstaller`, and `postinst`/`postrm` skip `uicache` because there is no
-  control app yet. `ios15test41` packages and enables the App Store installer
-  hooks for 15.6.
+  encrypted input is enabled with the vendored helper in `ios15test42`;
+  EncoreStore/decrypt.day downloads, export, control app and widget capacity
+  remain disabled until ported. On Darwin 21 the widget helper exits immediately
+  (with a non-restarting launchd job), `postinst` loads the patch daemon and
+  restarts the installer and App Store services to load `EncoreInstaller`, and
+  `postinst`/`postrm` skip `uicache` because there is no control app yet.
+  `ios15test41` packages and enables the App Store installer hooks for 15.6.
 - On iOS 15.6 there is no allowlist: every third-party app is discovered and
   listed, launch gating holds the fixture and any app that asks for a newer iOS
   until it is patched, and failure reporting covers those apps. Export is
@@ -513,11 +513,18 @@ and plays songs on the device with it. `0.5.5-ios15test41` removes the iOS 15
 trial allowlist, makes launch gating and failure reporting app-agnostic, enables
 `ELCapInstaller` and packages `EncoreInstaller` for App Store/appstored/installd
 compatibility. It also removes the temporary test37 metadata diagnostics from
-`shims/runtime/compat.c`. Device validation of test41 is pending. Encrypted
-App Store input still cannot be patched on 15.6 because decryption remains
-disabled, so App Store downloads of newer encrypted apps can install but will
-fail adaptation with that reason until decryption is ported.
+`shims/runtime/compat.c`. On the device, the App Store offered and installed
+Lightroom 27.x, and the patcher then failed on its encrypted
+`AdobeCreativeSDKAssetModel` framework because decryption was still disabled.
+
+`0.5.5-ios15test42` enables `ELCapEncrypted` and packages the vendored
+ipadecrypt helper built for min iOS 15.6 at `/usr/libexec/encore-lite/decrypt`.
+`scripts/build_decrypt_helper.sh --ios15` builds it and
+`scripts/build_ios15_test_package.py` runs that build automatically. The helper
+links only libSystem and libz and passes the iOS 15.6 import/minos audit.
+Device decryption is pending validation.
 
 Later enable and verify the remaining shared package features for 15.6
-(control app, EncoreStore/decrypt.day, export, widgets and decryption), and run
-the full unified package build where the iOS 17 reference inputs are available.
+(control app, EncoreStore/decrypt.day, export and widgets), validate decryption
+on the device, and run the full unified package build where the iOS 17
+reference inputs are available.

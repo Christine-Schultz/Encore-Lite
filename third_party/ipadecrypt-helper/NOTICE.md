@@ -9,4 +9,4 @@ frameworks that are still encrypted; a launch is watched while SpringBoard
 starts it, the app frozen at once, and dyld found before it runs; and frameworks are dumped as soon
 as dyld maps them, because an app may quit before the three seconds are over.
 
-Local build: `scripts/build_decrypt_helper.sh` (output `build/decrypt/ipadecrypt-helper-arm64`).
+Local build: `scripts/build_decrypt_helper.sh` (output `build/decrypt/ipadecrypt-helper-arm64`; `--ios15` builds the iOS 15.6 helper at `build/ios15/19G71/decrypt/ipadecrypt-helper-arm64`).

@@ -982,7 +982,7 @@ static NSArray<NSString *> *storeLibraries(const App &a, NSSet<NSString *> *chan
     return out;
 }
 
-// iOS 15.6 has no decryption or nested-binary encryption support yet: refuse before changing any files.
+// Refuse encrypted input before changing any files on a system without the decryption helper.
 static void rejectEncrypted(const App &a) {
     if (ELCapabilityEnabled(ELCapEncrypted)) return;
     for (NSString *rel in filesBelow(a.path)) @autoreleasepool {
@@ -990,7 +990,7 @@ static void rejectEncrypted(const App &a) {
         if (!looksLikeMacho(path) && !isUniversal(path)) continue;
         Bytes d = readFile(path);
         if (encore_is_encrypted(isUniversal(path) ? arm64Part(d) : d))
-            fail(@"%@: %@ is encrypted; iOS 15.6 support only patches unencrypted apps", a.name, rel);
+            fail(@"%@: %@ is encrypted; decryption is not supported on %@", a.name, rel, ELSystemName());
     }
 }
 
