@@ -389,12 +389,19 @@ and location updates arrive, but the navigation registry has no registered
 destination. `0.5.5-ios15test14` registers destinations while `NavigationStack`
 evaluates its root closure, avoiding the custom environment value that
 `navigationDestination(for:)` did not receive on iOS 15.6; it also logs
-location accuracy/timestamp details for the GPS screen. The library still
-passes `check_lite_ios15.py` with zero missing imports and minos 15.6. Test14
-needs device validation of My Device detail pages, GPS readings, Done
-dismissal, navigation, lifecycle and restore. If AIDA64 remains unstable,
-restore it and remove the exact trial entry before ending. Amazon 27.21.2
-remains disabled. Later enable and verify the remaining shared package
-features for 15.6 (control app, export, widgets, App Store installer hooks and
-decryption), and run the full unified package build where the iOS 17 reference
-inputs are available.
+location accuracy/timestamp details for the GPS screen. On test14, the My
+Device category pages render their detail rows. The GPS log shows fresh
+CoreLocation fixes (for example latitude 31.030, longitude 31.376) with
+horizontal accuracy 35-38.3 m, while AIDA64's built-in configuration rejects
+fixes above 25 m (`horizontalAccuracyMaximum = 25.0`; its other defaults are
+`speedAccuracyMaximum = 2.5` and `sampleAgeMaximum = 5.0`), so the GPS screen
+stays waiting on that test device's low-accuracy indoor fixes rather than on
+an iOS 15 shim failure. `0.5.5-ios15test15` removes the temporary
+diagnostics. The library still passes `check_lite_ios15.py` with zero missing
+imports and minos 15.6. Test15 needs device validation of GPS readings with a
+better fix, Done dismissal, navigation, lifecycle and restore. If AIDA64
+remains unstable, restore it and remove the exact trial entry before ending.
+Amazon 27.21.2 remains disabled. Later enable and verify the remaining shared
+package features for 15.6 (control app, export, widgets, App Store installer
+hooks and decryption), and run the full unified package build where the iOS 17
+reference inputs are available.

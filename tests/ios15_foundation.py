@@ -114,7 +114,7 @@ class UrlTrialTests(unittest.TestCase):
         self.assertIn('EncoreDeferredFullScreenCover', ios16)
         self.assertIn('final class EncoreNavigationRegistry', ios16)
         self.assertIn('encoreNavigationBuildStack.last?.register', ios16)
-        self.assertIn('let destination = found ?? registry.destination(for: element)', ios16)
+        self.assertIn('let destination = registry.destination(for: element)', ios16)
 
 
 if __name__ == '__main__':

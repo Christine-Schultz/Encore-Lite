@@ -1,119 +1,7 @@
 // iOS 16 SwiftUI APIs needed by apps built for iOS 16 on iOS 15.6.
 // Compiled only into EncoreSwiftUIMissing for iOS 15 (module ABI SwiftUI).
-import CoreLocation
-import ObjectiveC
 import SwiftUI
 import UIKit
-
-// Temporary device diagnostic for the AIDA64 GPS screen; remove after the cause is found.
-nonisolated(unsafe) private var encoreGPUDiagInstalled = false
-nonisolated(unsafe) private var encoreGPSetDelegateIMP: IMP?
-nonisolated(unsafe) private var encoreGPRequestIMP: IMP?
-nonisolated(unsafe) private var encoreGPStartIMP: IMP?
-nonisolated(unsafe) private var encoreGPStopIMP: IMP?
-nonisolated(unsafe) private var encoreGPAuthIMP: IMP?
-nonisolated(unsafe) private var encoreGPUpdateIMP: IMP?
-nonisolated(unsafe) private var encoreGPFailIMP: IMP?
-
-private func encoreGPSLog(_ line: String) {
-    let urls = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)
-    guard let url = urls.first?.appendingPathComponent("encore-gps-diag.log") else { return }
-    let text = "\(Date().timeIntervalSince1970) [\(Thread.isMainThread ? "main" : "bg")] \(line)\n"
-    if let data = text.data(using: .utf8) {
-        if FileManager.default.fileExists(atPath: url.path) {
-            if let h = try? FileHandle(forWritingTo: url) {
-                h.seekToEndOfFile(); h.write(data); try? h.close()
-            }
-        } else {
-            try? data.write(to: url)
-        }
-    }
-}
-
-private let encoreGPSetDelegate: @convention(c) (AnyObject, Selector, AnyObject?) -> Void = { obj, sel, delegate in
-    let manager = obj as? CLLocationManager
-    let name = delegate.map { String(describing: type(of: $0)) } ?? "nil"
-    encoreGPSLog("setDelegate delegate=\(name) auth=\(manager?.authorizationStatus.rawValue ?? -1) services=\(CLLocationManager.locationServicesEnabled())")
-    if let imp = encoreGPSetDelegateIMP {
-        unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject?) -> Void).self)(obj, sel, delegate)
-    }
-    encoreGPSLog("setDelegate done auth=\(manager?.authorizationStatus.rawValue ?? -1)")
-}
-private let encoreGPRequest: @convention(c) (AnyObject, Selector) -> Void = { obj, sel in
-    let manager = obj as? CLLocationManager
-    encoreGPSLog("requestWhenInUseAuthorization auth=\(manager?.authorizationStatus.rawValue ?? -1)")
-    if let imp = encoreGPRequestIMP {
-        unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> Void).self)(obj, sel)
-    }
-}
-private func encoreGPProviderState(_ object: AnyObject?) -> String {
-    guard let object else { return "nil" }
-    let words = Unmanaged.passUnretained(object).toOpaque().assumingMemoryBound(to: UInt.self)
-    return "onEvent=\(words[1]) ctx=\(words[2]) manager=\(words[3]) flags=\(words[4])"
-}
-private let encoreGPStart: @convention(c) (AnyObject, Selector) -> Void = { obj, sel in
-    let manager = obj as? CLLocationManager
-    encoreGPSLog("startUpdatingLocation auth=\(manager?.authorizationStatus.rawValue ?? -1) delegate=\(manager?.delegate.map { String(describing: type(of: $0)) } ?? "nil") state=\(encoreGPProviderState(manager?.delegate))")
-    if let imp = encoreGPStartIMP {
-        unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> Void).self)(obj, sel)
-    }
-}
-private let encoreGPStop: @convention(c) (AnyObject, Selector) -> Void = { obj, sel in
-    encoreGPSLog("stopUpdatingLocation")
-    if let imp = encoreGPStopIMP {
-        unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector) -> Void).self)(obj, sel)
-    }
-}
-private let encoreGPAuth: @convention(c) (AnyObject, Selector, AnyObject) -> Void = { obj, sel, manager in
-    encoreGPSLog("provider didChangeAuthorization managerAuth=\((manager as? CLLocationManager)?.authorizationStatus.rawValue ?? -1) state=\(encoreGPProviderState(obj))")
-    if let imp = encoreGPAuthIMP {
-        unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject) -> Void).self)(obj, sel, manager)
-    }
-    encoreGPSLog("provider didChangeAuthorization returned")
-}
-private let encoreGPUpdate: @convention(c) (AnyObject, Selector, AnyObject, NSArray) -> Void = { obj, sel, manager, locations in
-    var detail = ""
-    if let location = locations.firstObject as? CLLocation {
-        detail = " lat=\(location.coordinate.latitude) lon=\(location.coordinate.longitude) acc=\(location.horizontalAccuracy) vacc=\(location.verticalAccuracy) spdAcc=\(location.speedAccuracy) courseAcc=\(location.courseAccuracy) age=\(Date().timeIntervalSince(location.timestamp))"
-    }
-    encoreGPSLog("provider didUpdateLocations count=\(locations.count) state=\(encoreGPProviderState(obj))\(detail)")
-    if let imp = encoreGPUpdateIMP {
-        unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject, NSArray) -> Void).self)(obj, sel, manager, locations)
-    }
-}
-private let encoreGPFail: @convention(c) (AnyObject, Selector, AnyObject, NSError) -> Void = { obj, sel, manager, error in
-    encoreGPSLog("provider didFailWithError \(error.domain) \(error.code)")
-    if let imp = encoreGPFailIMP {
-        unsafeBitCast(imp, to: (@convention(c) (AnyObject, Selector, AnyObject, NSError) -> Void).self)(obj, sel, manager, error)
-    }
-}
-
-private func encoreGPSizzle(_ cls: AnyClass, _ name: String, _ replacement: IMP) -> IMP? {
-    let sel = NSSelectorFromString(name)
-    guard let method = class_getInstanceMethod(cls, sel) else {
-        encoreGPSLog("missing method \(name)")
-        return nil
-    }
-    return method_setImplementation(method, replacement)
-}
-
-private func encoreInstallGPSDiag() {
-    guard !encoreGPUDiagInstalled else { return }
-    encoreGPUDiagInstalled = true
-    encoreGPSLog("install")
-    let managerClass: AnyClass = CLLocationManager.self
-    encoreGPSetDelegateIMP = encoreGPSizzle(managerClass, "setDelegate:", unsafeBitCast(encoreGPSetDelegate, to: IMP.self))
-    encoreGPRequestIMP = encoreGPSizzle(managerClass, "requestWhenInUseAuthorization", unsafeBitCast(encoreGPRequest, to: IMP.self))
-    encoreGPStartIMP = encoreGPSizzle(managerClass, "startUpdatingLocation", unsafeBitCast(encoreGPStart, to: IMP.self))
-    encoreGPStopIMP = encoreGPSizzle(managerClass, "stopUpdatingLocation", unsafeBitCast(encoreGPStop, to: IMP.self))
-    if let provider = NSClassFromString("_TtC6AIDA6423CoreLocationGPSProvider") {
-        encoreGPAuthIMP = encoreGPSizzle(provider, "locationManagerDidChangeAuthorization:", unsafeBitCast(encoreGPAuth, to: IMP.self))
-        encoreGPUpdateIMP = encoreGPSizzle(provider, "locationManager:didUpdateLocations:", unsafeBitCast(encoreGPUpdate, to: IMP.self))
-        encoreGPFailIMP = encoreGPSizzle(provider, "locationManager:didFailWithError:", unsafeBitCast(encoreGPFail, to: IMP.self))
-    } else {
-        encoreGPSLog("provider class not found")
-    }
-}
 
 // MARK: - Navigation
 
@@ -147,9 +35,7 @@ final class EncoreNavigationRegistry {
     private var builders: [ObjectIdentifier: (Any) -> AnyView] = [:]
 
     func register<D: Hashable, C: View>(_ type: D.Type, destination: @escaping (D) -> C) {
-        let key = ObjectIdentifier(type)
-        if builders[key] == nil { encoreGPSLog("nav register \(type)") }
-        builders[key] = { value in AnyView(destination(value as! D)) }
+        builders[ObjectIdentifier(type)] = { value in AnyView(destination(value as! D)) }
     }
 
     func destination(for value: Any) -> AnyView? {
@@ -182,14 +68,10 @@ private struct EncoreNavigationStackHost<Root: View>: View {
     }
 
     var body: some View {
-        let count = pathCount()
-        let element = depth > 0 ? pathElement(depth - 1) : nil
-        let found = element.flatMap { registry.destination(for: $0) }
-        let _ = (depth > 0 || count > 0) ? encoreGPSLog("nav host depth=\(depth) count=\(count) element=\(element.map { String(describing: type(of: $0)) } ?? "nil") dest=\(found != nil) registry=\(ObjectIdentifier(registry))") : ()
         Group {
             if depth == 0 {
                 root.background(linkView)
-            } else if let element = element, let destination = found ?? registry.destination(for: element) {
+            } else if let element = pathElement(depth - 1), let destination = registry.destination(for: element) {
                 destination.background(linkView)
             } else {
                 EmptyView().background(linkView)
@@ -254,7 +136,6 @@ private struct EncoreNavigationStackHost<Root: View>: View {
     }
 
     public var body: some View {
-        let _ = encoreInstallGPSDiag()
         NavigationView {
             EncoreNavigationStackHost(root: root, registry: registry, pathCount: pathCount, pathElement: pathElement,
                                       pathPop: pathPop, depth: 0)
