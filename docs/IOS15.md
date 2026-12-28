@@ -89,10 +89,12 @@ behavior.
   builds and stale waiting records are neither listed nor held, and export is
   refused before any mutation. SpringBoard hooks require the exact verified
   encodings (`v@:@@@@@` and `v@:@@@?`).
-- `tweak/Capabilities.h` holds the compiled default-deny iOS 15 trial list,
-  currently the exact Amazon 27.21.2 build (`com.amazon.Amazon`,
-  CFBundleVersion `910926.0`, min iOS 16.0) alongside the separately handled
-  `dev.px86.encorecompatpatched` fixture. The previous AIDA64 trial entry
+- `tweak/Capabilities.h` holds the compiled default-deny iOS 15 trial list:
+  the exact Amazon 27.21.2 build (`com.amazon.Amazon`, CFBundleVersion
+  `910926.0`, min iOS 16.0), GitHub 1.289.0
+  (`com.github.stormbreaker.prod`, `213042097`, min iOS 17.0), and SoundCloud
+  9.3.0 (`com.soundcloud.TouchApp`, `1263155`, min iOS 18.5), alongside the
+  separately handled `dev.px86.encorecompatpatched` fixture. The previous AIDA64 trial entry
   (`com.finalwire.aida64`, `1117`) was removed after test15. AIDA64 preflight
   found a 5.9 MB bundle with no extensions, 3 unencrypted arm64 binaries, and
   bundled `GoogleMobileAds` (older classic-fixup format, left as is) and
@@ -494,9 +496,15 @@ them (resolving `@loader_path` re-exports to the packaged EncoreApps16), with
 package SHA-256
 `880e95e3c966df9827ff791d143a1786dcbc40f25678932caf7df5ea52bc21cb`. A shadow
 copy of its patcher ran `probe` against Amazon on the device, completing with
-741 findings in under 8 seconds; test24 has not been installed yet. No device validation of the new
-APIs or companion libraries has been performed yet; remaining work is the
-absent-framework APIs and WP3 offline rewrite audit.
+741 findings in under 8 seconds. Test24 was installed and updated Amazon
+cleanly (`128 files changed`, status `patched`, no failures); the Amazon 27.21.2
+app then worked on device. `0.5.5-ios15test25` adds the GitHub 1.289.0 and
+SoundCloud 9.3.0 exact trial builds, with package SHA-256
+`7cd1ea079537d7a86018f465d1862fdb11d66e127c0262ce833938e917114e25`; neither
+app has been installed or validated on device yet. Both decrypted IPAs were
+checked locally: 68 and 73 Mach-O files respectively, none still encrypted.
+No device validation of the new APIs or companion libraries has been performed
+yet; remaining work is the absent-framework APIs and WP3 offline rewrite audit.
 
 Later enable and verify the remaining shared package features for 15.6
 (control app, export, widgets, App Store installer hooks and decryption), and

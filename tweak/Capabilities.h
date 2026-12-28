@@ -15,6 +15,8 @@ typedef struct {
 } ELTrial;
 static const ELTrial kTrials15[] = {
     {"com.amazon.Amazon", "910926.0"},
+    {"com.github.stormbreaker.prod", "213042097"},
+    {"com.soundcloud.TouchApp", "1263155"},
 };
 static const size_t kTrials15Count = sizeof kTrials15 / sizeof *kTrials15;
 

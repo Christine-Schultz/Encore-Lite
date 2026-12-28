@@ -56,6 +56,8 @@ with tempfile.TemporaryDirectory() as folder:
                         minimum='16.0', version='910926.0')
     trial_other = app('ao', 'com.amazon.Amazon', macho(built=16), minimum='16.0', version='910927.0')
     old_trial = app('d', 'com.finalwire.aida64', macho(built=16), minimum='16.0', version='1117')
+    github = app('g', 'com.github.stormbreaker.prod', macho(built=17), minimum='17.0', version='213042097')
+    soundcloud = app('s', 'com.soundcloud.TouchApp', macho(built=18), minimum='18.5', version='1263155')
     trial_failed = work / 'trial-failed.plist'
     trial_failed.write_bytes(plistlib.dumps({'left': [str(trial)], 'failed': {str(trial): 'why'}}))
     empty = work / 'empty.plist'
@@ -87,6 +89,8 @@ with tempfile.TemporaryDirectory() as folder:
         ('allowed trial failed', trial_failed, trial, '2'),
         ('wrong build failed record ignored', trial_failed, trial_other, '0'),
         ('previous AIDA64 trial not allowed', empty, old_trial, '0'),
+        ('GitHub iOS 17 trial allowed', empty, github, '1'),
+        ('SoundCloud iOS 18.5 trial allowed', empty, soundcloud, '1'),
         ('missing state still holds fixture', work / 'none.plist', unpatched, '1'),
     ]
     for label, state, path, want in cases:
