@@ -359,9 +359,27 @@ original graph inputs and resolved item list. The bridge file is compiled
 into both SwiftUI shim modules for iOS 15 only. Test10 also adds the missing
 `_objc_retain_x11` ARC thunk found on AIDA64's interstitial presentation path
 (the offline rewrite now redirects 295 imports and binds 119 to Encore).
-Navigation, Diagnostics display-test/GPS flows, lifecycle and restore still
-need device validation. If AIDA64 remains unstable, restore it and remove the
-exact trial entry before ending. Amazon 27.21.2 remains disabled. Later enable
-and verify the remaining shared package features for 15.6 (control app,
-export, widgets, App Store installer hooks and decryption), and run the full
-unified package build where the iOS 17 reference inputs are available.
+With test10 installed, AIDA64's Screen Diagnostics sheet appears and Done
+dismisses it cleanly, but tapping any display test closes the sheet without
+showing the test screen, sometimes crashes, and the resolution test always
+crashes. Two test10 crash reports show `AGGraphGetInputValue` /
+`LayoutProxy` / `StackLayout` during `UIPresentationController
+runTransitionForCurrentState`.
+
+`0.5.5-ios15test11` forces SwiftUI's `fullScreenCover(item:onDismiss:content:)`
+function and result-type descriptor to Encore and defers presentation until
+no presented view controller is presenting or dismissing, then presents
+through the system's `isPresented` overload. The offline AIDA64 rewrite now
+redirects 297 imports and binds 121 to Encore, with both `fullScreenCover`
+symbols strongly bound to the compat library. The library builds for iOS
+15.6 with `check_lite_ios15.py` reporting zero missing mandatory imports and
+minos 15.6 (SHA-256 `0a914809e4a5e0f5a2a949000c2638af4169fe3c4d23db7c0567feeb6c2a2c67`,
+18387 exports), and the ordinary iOS 16 build also succeeds (SHA-256
+`3396a0844857a01779634cda04a112ded44f38f2a83d285d4dd8c30befdf500a`,
+21002 exports). Test11 needs device validation of display tests, the
+resolution test, Done dismissal, navigation, GPS, lifecycle and restore. If
+AIDA64 remains unstable, restore it and remove the exact trial entry before
+ending. Amazon 27.21.2 remains disabled. Later enable and verify the remaining
+shared package features for 15.6 (control app, export, widgets, App Store
+installer hooks and decryption), and run the full unified package build where
+the iOS 17 reference inputs are available.

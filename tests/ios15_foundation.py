@@ -107,6 +107,10 @@ class UrlTrialTests(unittest.TestCase):
         bridge = (root / 'shims/missing/swiftui/Ios15ToolbarBridge.swift').read_text()
         self.assertIn('Base._makeContent', bridge)
         self.assertNotIn('HStack', bridge)
+        cover = '_$s7SwiftUI4ViewPAAE15fullScreenCover4item9onDismiss7contentQrAA7BindingVyqd__SgG_yycSgqd_0_qd__cts12IdentifiableRd__AaBRd_0_r0_lF'
+        self.assertIn(cover, forced)
+        self.assertIn(cover + 'QOMQ', forced)
+        self.assertIn('EncoreDeferredFullScreenCover', (root / 'shims/missing/swiftui/Ios16.swift').read_text())
 
 
 if __name__ == '__main__':
