@@ -20,15 +20,11 @@
 "error.setting" = "Could not change this";
 "starting" = "Starting…";
 "store.compatibility" = "App Store compatibility";
-"store.enabled" = "Lets the App Store install and update apps that need up to iOS 18.";
+"store.enabled" = "Lets the App Store install and update apps that need up to iOS 27.";
 "store.disabled" = "The App Store sees iOS %@ and only offers apps made for it.";
 "store.downloads" = "decrypt.day downloads";
-"store.downloads.none" = "Off";
-"store.downloads.newest" = "iOS 26 and 27 apps only";
-"store.downloads.all" = "All apps";
 "store.downloads.on" = "Every app gets a GET* button, which installs a decrypted copy from decrypt.day.";
-"store.downloads.off" = "Apps come from Apple only. Those that need iOS 26 or later cannot be decrypted by %@.";
-"store.downloads.newest.hint" = "Apps that need iOS 26 or later get a GET* button, which installs a decrypted copy from decrypt.day.";
+"store.downloads.off" = "Apps download from the App Store and are decrypted on this device.";
 "updates" = "Update patches automatically";
 "updates.on" = "Patched apps are updated by themselves after an update of Encore Lite.";
 "updates.off" = "Patched apps keep their patch until you update it in Apps. New apps are still patched by themselves.";

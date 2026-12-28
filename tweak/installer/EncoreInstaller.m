@@ -23,19 +23,17 @@
 static NSString *const kVersion = @"27.2", *const kBuild = @"24B156";
 
 static BOOL enabled(void) { return access("/private/var/tmp/encore-installer.off", F_OK) != 0; }
-// Those come from decrypt.day, once the App Store offers them.
-static NSString *const kNewestVersion = @"27.2", *const kNewestBuild = @"24B156";
 
-// Apps from decrypt.day (tweak/store) are installed with the version spoof off.
-static BOOL installs(void) { return enabled() || ELDecryptDay() != ELDecryptDayOff; }
+// The spoof is on when compatibility is on, or when decrypt.day is on so the store offers the newer apps it provides. Since
+// iOS 26/27 apps are now decrypted on-device too, a single reported version (kVersion) covers every case: the store offers
+// them and they download encrypted, to be decrypted by encore-patch, unless decrypt.day has a decrypted copy.
+static BOOL installs(void) { return enabled() || ELDecryptDayOn(); }
 
-// What Apple is told when an app is asked for, nil for the truth. If only the newest apps come from decrypt.day, the others come from Apple, which
-// must not send a version for iOS 26: this phone could not open it.
-static BOOL asksForNewest(void) { return ELDecryptDay() == ELDecryptDayAll; }
-static NSString *storeVersion(void) { return asksForNewest() ? kNewestVersion : enabled() ? kVersion : nil; }
-static NSString *storeBuild(void) { return asksForNewest() ? kNewestBuild : enabled() ? kBuild : nil; }
+// What Apple is told when an app is asked for, nil for the truth.
+static NSString *storeVersion(void) { return installs() ? kVersion : nil; }
+static NSString *storeBuild(void) { return installs() ? kBuild : nil; }
 // What the App Store's pages are told, which decide whether there is a button to tap.
-static NSString *pageVersion(void) { return ELDecryptDay() != ELDecryptDayOff ? kNewestVersion : enabled() ? kVersion : nil; }
+static NSString *pageVersion(void) { return installs() ? kVersion : nil; }
 
 static IMP hook(Class cls, const char *name, id block) {
     Method m = cls ? class_getInstanceMethod(cls, sel_registerName(name)) : NULL;

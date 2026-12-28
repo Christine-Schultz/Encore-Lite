@@ -20,15 +20,11 @@
 "error.setting" = "Không thay đổi được mục này";
 "starting" = "Đang khởi động…";
 "store.compatibility" = "Tương thích App Store";
-"store.enabled" = "Cho phép App Store cài và cập nhật ứng dụng cần đến iOS 18.";
+"store.enabled" = "Cho phép App Store cài và cập nhật ứng dụng cần đến iOS 27.";
 "store.disabled" = "App Store thấy máy đang chạy iOS %@ và chỉ hiển thị ứng dụng dành cho phiên bản đó.";
 "store.downloads" = "Tải từ decrypt.day";
-"store.downloads.none" = "Tắt";
-"store.downloads.newest" = "Chỉ ứng dụng iOS 26 và 27";
-"store.downloads.all" = "Mọi ứng dụng";
 "store.downloads.on" = "Mọi ứng dụng đều có nút GET*, bấm vào sẽ cài bản đã giải mã từ decrypt.day.";
-"store.downloads.off" = "Ứng dụng chỉ được tải từ Apple. %@ không giải mã được ứng dụng cần iOS 26 trở lên.";
-"store.downloads.newest.hint" = "Ứng dụng cần iOS 26 trở lên có nút GET*, bấm vào sẽ cài bản đã giải mã từ decrypt.day.";
+"store.downloads.off" = "Ứng dụng được tải từ App Store và giải mã ngay trên thiết bị.";
 "updates" = "Tự động cập nhật bản vá";
 "updates.on" = "Ứng dụng đã vá sẽ tự được cập nhật sau khi Encore Lite cập nhật.";
 "updates.off" = "Ứng dụng đã vá giữ bản vá hiện tại cho đến khi bạn cập nhật trong mục Ứng dụng. Ứng dụng mới cài vẫn được tự động vá.";

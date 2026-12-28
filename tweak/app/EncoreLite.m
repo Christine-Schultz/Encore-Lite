@@ -1,7 +1,7 @@
 // Encore Lite: the app that controls Encore Lite on the phone.
 //
 //   App Store compatibility   the switch EncoreInstaller asks: while the file kOffFile exists the phone reports its real iOS
-//   decrypt.day downloads     off, only for apps for iOS 26 and 27, or for all that need a newer iOS (DecryptDay.m, Install.m)
+//   decrypt.day downloads     a single on/off switch: on, every app installs a decrypted copy from decrypt.day; off, apps come from the App Store and are decrypted on the device (DecryptDay.m, Install.m)
 //   Import IPA                an app from a file, chosen here or opened with this app elsewhere: already decrypted, or the user's own
 //   Update patches automatically   while off, patched apps wait for the user after an update of Encore Lite
 //   Apps                      those that need a newer iOS and what became of them, with Patch, Stop, Restore and Delete for each
@@ -187,15 +187,17 @@ static BOOL allowNetwork(void) {
 static BOOL there(NSString *file) { return !access(file.fileSystemRepresentation, F_OK); }
 static BOOL reportsNewer(void) { return !there(kOffFile); }
 static BOOL hasDecryptDay(void) { return ELSystemHere() != NULL; }
-static NSString *decryptDayName(void) { return @[@"off", @"iOS 26 and 27", @"all"][ELDecryptDay()]; }       // for the logs
-static NSString *setDecryptDay(ELDecryptDayMode mode) {
-    if (mode == ELDecryptDayOff) return unlink(EL_DECRYPT_DAY_FILE) && errno != ENOENT ? @(strerror(errno)) : nil;
-    // Written beside it first: the App Store may look at any time.
-    const char *next = EL_DECRYPT_DAY_FILE ".new", *text = mode == ELDecryptDayNewest ? "newest" : "all";
+static NSString *decryptDayName(void) { return ELDecryptDayOn() ? @"on" : @"off"; }       // for the logs
+static NSString *setDecryptDay(BOOL on) {
+    if (!on) return unlink(EL_DECRYPT_DAY_FILE) && errno != ENOENT ? @(strerror(errno)) : nil;
+    // Written beside it first: the App Store may look at any time. The control app runs as mobile and owns the file, so it
+    // can always remove it again — the flag must never be created by a root process (it would land in a sticky directory
+    // that mobile cannot then unlink).
+    const char *next = EL_DECRYPT_DAY_FILE ".new";
     unlink(next);
     int fd = open(next, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC, 0644);
     if (fd < 0) return @(strerror(errno));
-    const BOOL whole = write(fd, text, strlen(text)) == (ssize_t)strlen(text);
+    const BOOL whole = write(fd, "on", 2) == 2;
     if (close(fd) || !whole || rename(next, EL_DECRYPT_DAY_FILE)) { NSString *why = @(strerror(errno)); unlink(next); return why; }
     return nil;
 }
@@ -1125,9 +1127,8 @@ static NSString *const kClear = @"logs";    // a request without an app
     NSMutableSet<NSString *> *_stopping;        // those of them that are to be stopped
     NSMutableDictionary<NSString *, NSNumber *> *_deleting;      // and whether iOS has deleted them
     NSCache<NSString *, UIImage *> *_icons;
-    UISwitch *_switch, *_updates, *_hide;
+    UISwitch *_switch, *_updates, *_hide, *_decryptDay;
     UISearchController *_search;
-    UIButton *_decryptDay;                      // a menu with the three choices
     NSMutableSet<NSString *> *_offered;         // exported files the share sheet was opened for
     DownloadVC *_download;
     NSTimer *_timer;
@@ -1143,9 +1144,8 @@ static NSString *const kClear = @"logs";    // a request without an app
     self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     _switch = [UISwitch new];
     [_switch addTarget:self action:@selector(switched) forControlEvents:UIControlEventValueChanged];
-    _decryptDay = [UIButton buttonWithType:UIButtonTypeSystem];
-    _decryptDay.showsMenuAsPrimaryAction = YES;
-    _decryptDay.titleLabel.font = [UIFont preferredFontForTextStyle:UIFontTextStyleBody];
+    _decryptDay = [UISwitch new];
+    [_decryptDay addTarget:self action:@selector(switchedDecryptDay) forControlEvents:UIControlEventValueChanged];
     _updates = [UISwitch new];
     [_updates addTarget:self action:@selector(switchedUpdates) forControlEvents:UIControlEventValueChanged];
     _hide = [UISwitch new];
@@ -1232,26 +1232,11 @@ static NSString *const kClear = @"logs";    // a request without an app
     [NewerVersions.shared load:YES];        // also when off: the App Store must not go on offering what it was given before
     [self reload];
 }
-- (void)showDecryptDay {
-    const ELDecryptDayMode now = ELDecryptDay();
-    NSArray *names = @[EL(@"store.downloads.none"), EL(@"store.downloads.newest"), EL(@"store.downloads.all")];
-    NSMutableArray *choices = [NSMutableArray array];
-    for (NSUInteger mode = 0; mode < names.count; mode++) {
-        UIAction *choice = [UIAction actionWithTitle:names[mode] image:nil identifier:nil handler:^(UIAction *action) {
-            NSString *error = setDecryptDay((ELDecryptDayMode)mode);
-            if (error) [self tell:EL(@"error.setting") because:error];
-            [self showDecryptDay];
-            [self reload];
-        }];
-        choice.state = mode == now ? UIMenuElementStateOn : UIMenuElementStateOff;
-        [choices addObject:choice];
-    }
-    _decryptDay.menu = [UIMenu menuWithTitle:@"" children:choices];
-    NSMutableAttributedString *title = [[NSMutableAttributedString alloc] initWithString:[names[now] stringByAppendingString:@" "] attributes:@{NSFontAttributeName: _decryptDay.titleLabel.font}];
-    UIImage *arrows = [UIImage systemImageNamed:@"chevron.up.chevron.down" withConfiguration:[UIImageSymbolConfiguration configurationWithTextStyle:UIFontTextStyleFootnote]];
-    [title appendAttributedString:[NSAttributedString attributedStringWithAttachment:[NSTextAttachment textAttachmentWithImage:[arrows imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate]]]];
-    [_decryptDay setAttributedTitle:title forState:UIControlStateNormal];
-    [_decryptDay sizeToFit];
+- (void)showDecryptDay { _decryptDay.on = ELDecryptDayOn(); }
+- (void)switchedDecryptDay {
+    NSString *error = setDecryptDay(_decryptDay.on);
+    if (error) { [_decryptDay setOn:ELDecryptDayOn() animated:YES]; [self tell:EL(@"error.setting") because:error]; }
+    [self reload];
 }
 // From the App Store's GET* button (openURL below).
 - (void)startDecryptDownload:(NSString *)input name:(NSString *)name {
@@ -1465,7 +1450,7 @@ static NSString *const kClear = @"logs";    // a request without an app
         if (_hidden && !_search.active) hint = [NSString stringWithFormat:@"%@%@%@", hint, hint.length ? @"\n" : @"", _hidden == 1 ? EL(@"native.one") : [NSString stringWithFormat:EL(@"native.many"), (unsigned long)_hidden]];
         return hint.length ? hint : nil;
     }
-    if (section == SectionDecryptDay) return @[[NSString stringWithFormat:EL(@"store.downloads.off"), ELSystemName()], EL(@"store.downloads.newest.hint"), EL(@"store.downloads.on")][ELDecryptDay()];
+    if (section == SectionDecryptDay) return _decryptDay.on ? EL(@"store.downloads.on") : EL(@"store.downloads.off");
     if (section == SectionUpdates) return _updates.on ? EL(@"updates.on")
         : EL(@"updates.off");
     return _switch.on ? EL(@"store.enabled")

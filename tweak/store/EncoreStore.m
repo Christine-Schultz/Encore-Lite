@@ -1,9 +1,9 @@
 // EncoreStore: show GET* in the App Store and redirect downloads to decrypt.day.
 //
 // Apps that are on the phone read OPEN and open, also where the App Store offers a download: it does so for apps that need a newer
-// iOS than the phone reports. With decrypt.day downloads on (DecryptDayMode.h) the buttons that would download an app read GET* and open the
-// Encore Lite app: all of them, or only those of apps for iOS 26 and 27, which iOS 16 cannot decrypt itself. The App Store does not say what
-// a button's app needs, so for the second its listing is looked up; until that is known the button is Apple's.
+// iOS than the phone reports. With decrypt.day downloads on (DecryptDayMode.h, one global switch) every third-party app's download
+// button reads GET* and opens the Encore Lite app, which installs a decrypted copy from decrypt.day. With it off the buttons stay
+// Apple's: the app downloads from the App Store and encore-patch decrypts it on the device.
 //
 // OfferButton is a plain UIView whose taps the App Store handles elsewhere, so a tap recognizer on the button takes them first.
 #import "../DecryptDayMode.h"
@@ -135,25 +135,10 @@ static NSDictionary *listingForAppName(NSString *name) {
 }
 
 // Whether this app's current version is one that only decrypt.day has in a form iOS 16 can open. Asks for the listing if it is not known,
-// one app after the other: Apple answers only some twenty searches a minute. The buttons are laid out again with the answer.
-static BOOL needsDecryptDay(NSString *name) {        // main thread
-    static NSMutableDictionary<NSString *, NSDate *> *asked; static dispatch_queue_t queue;
-    if (!name.length) return NO;
-    NSDictionary *known;
-    @synchronized (nameToListing()) { known = nameToListing()[name]; }
-    if (known) { id minimum = known[@"minimumOsVersion"]; return [minimum isKindOfClass:NSString.class] && ELNeedsDecryptDay([minimum UTF8String]); }
-    if (!asked) { asked = [NSMutableDictionary dictionary]; queue = dispatch_queue_create("dev.px86.encore-lite.listings", DISPATCH_QUEUE_SERIAL); }
-    if (asked[name] && asked[name].timeIntervalSinceNow > -60) return NO;
-    asked[name] = NSDate.date;
-    dispatch_async(queue, ^{
-        if (!listingForAppName(name)) return;
-        dispatch_async(dispatch_get_main_queue(), ^{ for (UIView *button in buttons.allObjects) [button setNeedsLayout]; });
-    });
-    return NO;
-}
+// decrypt.day is one global switch (DecryptDayMode.h): when it is on, every third-party app gets its decrypted copy.
 static BOOL fromDecryptDay(NSString *name) {
-    const ELDecryptDayMode mode = ELDecryptDay();
-    return mode == ELDecryptDayAll || (mode == ELDecryptDayNewest && needsDecryptDay(name));
+    (void)name;
+    return ELDecryptDayOn();
 }
 
 // ---- the button ----
@@ -323,7 +308,7 @@ static void hookedLayout(UIView *self, SEL _cmd) {
 static void reloadUpdates(void) {               // main thread
     static NSString *asking;
     NSString *const key = @"EncoreLiteCompatibility";
-    NSString *state = ELDecryptDay() == ELDecryptDayAll ? @"newest" : access(kSpoofOff.fileSystemRepresentation, F_OK) == 0 ? @"off" : @"on";
+    NSString *state = ELDecryptDayOn() ? @"newest" : access(kSpoofOff.fileSystemRepresentation, F_OK) == 0 ? @"off" : @"on";
     NSString *now = [state stringByAppendingString:@" " ENCORE_VERSION];
     if ([asking isEqual:now] || [[NSUserDefaults.standardUserDefaults stringForKey:key] isEqual:now]) return;
     Class updates = objc_getClass("ASDUpdatesService"); SEL service = sel_registerName("defaultService");
@@ -359,7 +344,7 @@ static void begin(void) {
                                                     usingBlock:^(NSNotification *note) { refresh(); reloadUpdates(); }];
         Method lay = class_getInstanceMethod(offer, @selector(layoutSubviews));
         if (lay) origLayout = method_setImplementation(lay, (IMP)hookedLayout);
-        os_log(OS_LOG_DEFAULT, "EncoreStore: loaded (decrypt.day=%d, spoofOff=%d)", (int)ELDecryptDay(), (int)(access(kSpoofOff.fileSystemRepresentation, F_OK) == 0));
+        os_log(OS_LOG_DEFAULT, "EncoreStore: loaded (decrypt.day=%d, spoofOff=%d)", (int)ELDecryptDayOn(), (int)(access(kSpoofOff.fileSystemRepresentation, F_OK) == 0));
         refresh();                              // buttons that were laid out before
         reloadUpdates();
     }

@@ -20,15 +20,11 @@
 "error.setting" = "无法更改设置";
 "starting" = "正在启动…";
 "store.compatibility" = "App Store 兼容模式";
-"store.enabled" = "允许 App Store 安装和更新最高需要 iOS 18 的 App。";
+"store.enabled" = "允许 App Store 安装和更新最高需要 iOS 27 的 App。";
 "store.disabled" = "App Store 将设备识别为 iOS %@，只提供适用于它的 App。";
 "store.downloads" = "从 decrypt.day 下载";
-"store.downloads.none" = "关闭";
-"store.downloads.newest" = "仅 iOS 26 和 27 的 App";
-"store.downloads.all" = "所有 App";
 "store.downloads.on" = "所有 App 都会显示“获取*”按钮，从 decrypt.day 安装已解密的版本。";
-"store.downloads.off" = "只从 Apple 下载 App。%@ 无法解密需要 iOS 26 或更高版本的 App。";
-"store.downloads.newest.hint" = "需要 iOS 26 或更高版本的 App 会显示“获取*”按钮，从 decrypt.day 安装已解密的版本。";
+"store.downloads.off" = "App 从 App Store 下载，并在本机上解密。";
 "updates" = "自动更新补丁";
 "updates.on" = "Encore Lite 更新后，会自动更新已打补丁的 App。";
 "updates.off" = "已打补丁的 App 会保留现有补丁，直到你在“App 列表”中更新。新安装的 App 仍会自动打补丁。";

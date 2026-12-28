@@ -1,21 +1,17 @@
-// Which downloads come from decrypt.day. The control app writes it, EncoreStore (the buttons), EncoreInstaller (the version that is reported) and
-// Install.m read it. The file is there while it is on; until 0.4.13 it was empty, which still means all apps.
+// decrypt.day is one global switch. The file is present while it is on. On: every App Store download is replaced by the
+// pre-decrypted decrypt.day copy. Off: apps download from the App Store at the reported (spoofed) version and are
+// decrypted on the device by encore-patch (hermes). The control app writes it; EncoreStore (the buttons), EncoreInstaller
+// (the reported version) and Install.m read it. It lives in /private/var/tmp so every process can read it. Before 0.5.8
+// this was a three-way choice (off / newest only / all); on-device v5 decrypt made the per-app distinction unnecessary.
 #pragma once
-#include <fcntl.h>
 #include <stdlib.h>
-#include <string.h>
 #include <unistd.h>
 
 #define EL_DECRYPT_DAY_FILE "/private/var/tmp/encore-decryptday.on"
-typedef enum { ELDecryptDayOff, ELDecryptDayNewest /* only apps for iOS 26 and 27 */, ELDecryptDayAll } ELDecryptDayMode;
 
-static inline ELDecryptDayMode ELDecryptDayRead(const char *path) {
-    int fd = open(path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC);
-    if (fd < 0) return ELDecryptDayOff;
-    char text[8] = {0}; ssize_t n = read(fd, text, sizeof text - 1); close(fd);
-    return n >= 6 && !strncmp(text, "newest", 6) ? ELDecryptDayNewest : ELDecryptDayAll;
-}
-static inline ELDecryptDayMode ELDecryptDay(void) { return ELDecryptDayRead(EL_DECRYPT_DAY_FILE); }
+// Whether decrypt.day downloads are turned on, for every app.
+static inline int ELDecryptDayOn(void) { return access(EL_DECRYPT_DAY_FILE, F_OK) == 0; }
 
-// iOS 16 cannot open the encryption of these, so they only come decrypted.
+// Whether an app needs iOS 26 or later: its App Store build is FairPlay-encrypted in a way iOS 16 cannot open directly, so
+// it is decrypted on the device (or taken already decrypted from decrypt.day).
 static inline int ELNeedsDecryptDay(const char *minimum) { return minimum && atoi(minimum) >= 26; }
