@@ -118,6 +118,10 @@ class UrlTrialTests(unittest.TestCase):
         widget_family = (root / 'shims/older15/runtime/WidgetFamily.c').read_text()
         self.assertIn('_$s9WidgetKit0A6FamilyO17accessoryCircularyA2CmFWC', widget_family)
         self.assertIn('_$s9WidgetKit0A6FamilyO20accessoryRectangularyA2CmFWC', widget_family)
+        selectors = (root / 'shims/mobile/UIKitSelectors.m').read_text()
+        self.assertIn('case kSetObject: return "v@:@";', selectors)
+        self.assertIn('case kSetInteger: return "v@:q";', selectors)
+        self.assertIn('case kSetBool: return "v@:B";', selectors)
 
 
 if __name__ == '__main__':

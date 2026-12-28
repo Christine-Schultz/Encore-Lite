@@ -29,6 +29,16 @@ int main(void) {
         assert(!class_getInstanceMethod(TestChecker.class, sel_registerName("activateSceneSessionForRequest:errorHandler:")));
         TestImage *view = [TestImage new];
         TestButton *button = [TestButton new];
+        // KVC validates the method signature, so generated setters need their argument type.
+        [button setValue:@YES forKey:@"hidesSharedBackground"];
+        assert([[button valueForKey:@"hidesSharedBackground"] boolValue]);
+        [button setValue:@"test" forKey:@"identifier"];
+        assert([[button valueForKey:@"identifier"] isEqual:@"test"]);
+        [button setValue:@2 forKey:@"preferredMenuElementOrder"];
+        assert([[button valueForKey:@"preferredMenuElementOrder"] integerValue] == 2);
+        assert(!strcmp(method_getTypeEncoding(class_getInstanceMethod(TestButton.class, sel_registerName("setHidesSharedBackground:"))), "v@:B"));
+        assert(!strcmp(method_getTypeEncoding(class_getInstanceMethod(TestButton.class, sel_registerName("setIdentifier:"))), "v@:@"));
+        assert(!strcmp(method_getTypeEncoding(class_getInstanceMethod(TestButton.class, sel_registerName("setPreferredMenuElementOrder:"))), "v@:q"));
         id image = [NSObject new], effect = [NSObject new], transition = [NSObject new];
         __block int calls = 0;
         void (^done)(id) = ^(id context) {

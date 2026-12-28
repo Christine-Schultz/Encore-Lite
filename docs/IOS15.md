@@ -414,9 +414,24 @@ tests work; GPS stays on its own accuracy gate. `0.5.5-ios15test16` adds the
 iOS 15 WidgetKit accessory-family fallbacks and switches the exact trial
 allowlist from AIDA64 to Amazon 27.21.2 (`com.amazon.Amazon`, build
 `910926.0`). The offline host rewrite confirms both WidgetKit symbols resolve
-strongly to Encore, but the Amazon trial has not yet been validated on the
-device. The test16 package is SHA-256
-`af468106d4ddd043af5ebb132707580a3b1081e3105238961805738dcac89fd6`. Later enable and verify the remaining shared
-package features for 15.6 (control app, export, widgets, App Store installer
-hooks and decryption), and run the full unified package build where the iOS 17
-reference inputs are available.
+strongly to Encore. The test16 package is SHA-256
+`af468106d4ddd043af5ebb132707580a3b1081e3105238961805738dcac89fd6`.
+On the device, Amazon 27.21.2 opens and reaches product pages, but login
+crashes with an uncaught `NSUnknownKeyException` from
+`-[NSObject setValue:forKey:]`. Its `ExtensionAuthKit` category
+`-[UIBarButtonItem(MAPAppearance) ai_disableSharedBackground]` checks
+`setHidesSharedBackground:`, then sets `hidesSharedBackground` through KVC.
+`UIKitSelectors.m` adds missing UIKit selectors with stand-in setters, but
+its `typeEncoding` returned `v@:` for object, integer and BOOL setters instead
+of `v@:@`, `v@:q` and `v@:B`; KVC validates the method signature and rejects
+the malformed setter. `0.5.5-ios15test17` fixes the shared setter type
+encodings for all generated UIKit stand-ins, with regression coverage in
+`tests/uikit/SelectorCompletions.m`. The test17 library passes
+`check_lite_ios15.py` with zero missing mandatory imports and minos 15.6
+(SHA-256 `6f2095e9e8ab78aa9e70137d874fceba2ec79b76b28ddaaf81363337ad8dadcd`,
+18389 exports); the test17 package SHA-256 is
+`2a96ebd27e5ab2e057aa9678af66af02b01d637a506f39dcf97249d8afd88132`.
+Later enable and verify the remaining shared package features for 15.6
+(control app, export, widgets, App Store installer hooks and decryption), and
+run the full unified package build where the iOS 17 reference inputs are
+available.

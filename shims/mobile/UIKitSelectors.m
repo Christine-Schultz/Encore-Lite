@@ -72,7 +72,10 @@ static IMP implementation(const StandIn *entry) {
 
 static const char *typeEncoding(int kind) {
     switch (kind) {
-        case kVoid: case kSetObject: case kSetInteger: case kSetBool: return "v@:";
+        case kVoid: return "v@:";
+        case kSetObject: return "v@:@";
+        case kSetInteger: return "v@:q";
+        case kSetBool: return "v@:B";
         case kBoolean: case kGetBool: return "B@:";
         case kObject: case kGetObject: return "@@:";
         case kInteger: case kGetInteger: return "q@:";
