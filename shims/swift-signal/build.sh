@@ -1,13 +1,14 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-sdk="${1:?provide the directory containing the iOS 16 text-based stubs}"
+sdk="${1:?provide the directory containing the iOS text-based stubs}"
+version="${2:-16.0}"
 src=shims/swift-signal
-out=build/swift-signal
+out="${3:-build/swift-signal}"
 mkdir -p "$out"
 library="$out/libswift_signal.dylib"
-clang -target arm64-apple-ios16.0 -O2 -Wall -Werror -Wno-incompatible-sysroot -nostdinc -c "$src/Signal.c" -o "$out/Signal.o"
-xcrun ld -dylib -arch arm64 -platform_version ios 16.0 16.0 \
+clang -target "arm64-apple-ios$version" -O2 -Wall -Werror -Wno-incompatible-sysroot -nostdinc -c "$src/Signal.c" -o "$out/Signal.o"
+xcrun ld -dylib -arch arm64 -platform_version ios "$version" "$version" \
     -install_name /usr/lib/swift/libswift_signal.dylib -current_version 1.0 -compatibility_version 1.0 \
     -reexported_symbols_list "$src/reexports.txt" "$out/Signal.o" \
     "$sdk/libswiftDarwin.dylib.tbd" "$sdk/libSystem.B.dylib.tbd" -o "$library"

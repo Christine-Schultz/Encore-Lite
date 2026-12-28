@@ -137,7 +137,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, data):
     binaries = {
         # Each system's own half. Which one is used is decided on the phone (System.h).
         **ios16.programs(embeds, side_by_side), **ios17.programs(embeds),
-        **(ios15.programs(embeds) if number == 2 else {}),
+        **(ios15.programs(embeds, side_by_side) if number == 2 else {}),
         'usr/bin/encore-patch': patcher,
         'usr/libexec/encore-lite/decrypt': build / 'decrypt/ipadecrypt-helper-arm64',
         'usr/libexec/encore-lite/widget-memory': outside_the_sandbox(widgets) if number == 2 else widgets,

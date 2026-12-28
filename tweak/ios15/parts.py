@@ -1,18 +1,33 @@
-"""The experimental iOS 15.6 half for RootHide (built with the 19G71 reference inputs): the Lite library and its rewriter tables."""
+"""The experimental iOS 15.6 half for RootHide (built with the 19G71 reference inputs): the Lite library, its companion libraries and rewriter tables."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build/ios15/19G71'
 LIBRARY = BUILD / 'compat/EncoreApps16.dylib'
 SYSTEM = '15.6'
+LIBRARIES = {
+    'EncoreApps16.dylib': LIBRARY,
+    'libswiftObservation.dylib': BUILD / 'observation/libswiftObservation.dylib',
+    'libswiftSynchronization.dylib': BUILD / 'synchronization/libswiftSynchronization.dylib',
+    'libswift_errno.dylib': BUILD / 'swift-darwin/libswift_errno.dylib',
+    'libswift_stdio.dylib': BUILD / 'swift-darwin/libswift_stdio.dylib',
+    'libswift_signal.dylib': BUILD / 'swift-signal/libswift_signal.dylib',
+    'ImagePlayground': BUILD / 'image-playground/ImagePlayground',
+    'ContactProvider': BUILD / 'contacts/ContactProvider',
+}
 
 
-def programs(embeds, _side_by_side=None):
+def programs(embeds, side_by_side=None):
     if not embeds:
         return {}
-    if not LIBRARY.is_file():
-        raise FileNotFoundError(f'build the iOS 15.6 library first: {LIBRARY}')
-    return {f'usr/lib/encore-lite/{SYSTEM}/EncoreApps16.dylib': LIBRARY}
+    out = {}
+    for name, source in LIBRARIES.items():
+        if not source.is_file():
+            raise FileNotFoundError(f'build the iOS 15.6 libraries first: missing {source}')
+        if name != 'EncoreApps16.dylib' and side_by_side:
+            source = side_by_side(source)
+        out[f'usr/lib/encore-lite/{SYSTEM}/{name}'] = source
+    return out
 
 
 def texts(embeds, _data=None):

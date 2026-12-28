@@ -463,15 +463,30 @@ seam), and HealthKitUI's `healthDataAccessRequest` with an iOS 15
 exports 20,534 symbols with SHA-256
 `26cceb808953e3be7f816cb941a69b610aa805d973a0d0fea42906f393c96a72`;
 `check_lite_ios15.py` reports zero missing mandatory imports and minos 15.6.
-The ordinary iOS 16 build also succeeds (SHA-256
-`d9bd74d41d2b298ec8e0e7122649365cda1de40a2cee0e9d1d12ef23562d9739`,
+The ordinary iOS 16 build was re-verified after these changes (SHA-256
+`06ea59ca2ee9dd91601bfff41bcfad0c4b5eaf5e341e3592168ce1ef39ad4c36`,
 21,002 exports). 875 symbols of the iOS 16 library are still missing from the
 iOS 15 build, mostly `AppIntents`, `Charts`, `EncoreIntents`, `SwiftUI` and
-`CoreTransferable` APIs whose frameworks are absent on iOS 15.6. No device
-validation of the new APIs has been performed yet; the next steps are the
-remaining single-symbol iOS 17/18 shims and the iOS 15.6 companion Swift
-libraries (`libswiftSynchronization`, `libswiftObservation`,
-`libswift_errno`, `libswift_stdio`, `libswift_signal`).
+`CoreTransferable` APIs whose frameworks are absent on iOS 15.6.
+
+WP1 adds the iOS 15.6 companion libraries under `build/ios15/19G71/`:
+`libswiftObservation.dylib` (35 Observation re-exports from EncoreApps16),
+`libswiftSynchronization.dylib` (24 mutex and 10 atomic exports; linked to
+EncoreApps16 for `Swift.Duration` metadata), `libswift_errno.dylib`,
+`libswift_stdio.dylib`, `libswift_signal.dylib`, `ImagePlayground` and
+`ContactProvider`. ImagePlayground and ContactProvider route Foundation Swift
+overlay symbols to `libswiftFoundation.dylib` and link EncoreApps16 for the
+missing libobjc thunks and coroutine frame allocator. All eight libraries
+(including EncoreApps16) pass `check_lite_ios15.py` with zero missing
+mandatory imports and minos 15.6, and the A9 instruction audit reports no
+newer instructions. `split-overlays.txt` is now backed by the shipped split
+libraries. `0.5.5-ios15test22` packages all eight libraries under
+`/usr/lib/encore-lite/15.6/` with side-by-side `@loader_path` dependencies
+and package SHA-256
+`e5f24b66c10732974ca2fb5c16db5bb4ee346231cf42b7c204c6949d9f488145`; it has not
+been installed or validated on the device. No device validation of the new
+APIs or companion libraries has been performed yet; remaining work is the
+absent-framework APIs and WP3 offline rewrite audit.
 
 Later enable and verify the remaining shared package features for 15.6
 (control app, export, widgets, App Store installer hooks and decryption), and

@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / 'build/ios15-test'
 LIBRARY = ROOT / 'build/ios15/19G71/compat/EncoreApps16.dylib'
 TWEAKS = 'Library/MobileSubstrate/DynamicLibraries/'
-TEST_REVISION = 21
+TEST_REVISION = 22
 
 
 def base_version():
@@ -57,7 +57,7 @@ def main():
             EnvironmentVariables={'PATH': '/usr/bin:/bin:/usr/sbin:/sbin'}), 0o644),
         'usr/share/doc/encore-lite/LICENSE': ((ROOT / 'LICENSE').read_bytes(), 0o644),
     }
-    files.update({name: (source.read_bytes(), 0o755) for name, source in build.ios15.programs(True).items()})
+    files.update({name: (source.read_bytes(), 0o755) for name, source in build.ios15.programs(True, build.side_by_side).items()})
     files.update({name: (source.read_bytes(), 0o644) for name, source in build.ios15.texts(True).items()})
     version = '%s-ios15test%d' % (base_version(), TEST_REVISION)
     fill = lambda name: (ROOT / 'tweak/package' / name).read_text().replace('@ARCHITECTURE@', 'iphoneos-arm64e').replace(
