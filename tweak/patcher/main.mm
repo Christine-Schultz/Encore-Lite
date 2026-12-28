@@ -409,8 +409,10 @@ static int probe(NSString *app) {
         }
         if (it->second.first.count(name)) return true;
         for (const auto &r : it->second.second) {
-            if (packaged(r) || !r.compare(0, 15, "/usr/lib/encore")) { if (packagedHas(r, name)) return true; }
-            else if (exports->has(r, name)) return true;
+            std::string target = r;
+            if (!target.compare(0, 13, "@loader_path/")) target = "/usr/lib/" + target.substr(13);
+            if (packaged(target) || !target.compare(0, 15, "/usr/lib/encore")) { if (packagedHas(target, name)) return true; }
+            else if (exports->has(target, name)) return true;
         }
         return false;
     };

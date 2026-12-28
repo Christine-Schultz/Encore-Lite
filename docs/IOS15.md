@@ -488,11 +488,13 @@ installed on the device; the Amazon update worker blocked after writing
 `findings.tsv`: `probe` dlopen'd a
 provided companion library, which loaded EncoreApps16 into the patcher and
 deadlocked. The live kernel jetsam limit was 1200 MB (the launchd blueprint
-showed 6 MB), so this was not a memory freeze. `0.5.5-ios15test23` makes
+showed 6 MB), so this was not a memory freeze. `0.5.5-ios15test24` makes
 `probe` read provided libraries' exports from their files instead of dlopening
-them, with package SHA-256
-`349804700161aabd7765c74f3fd74f93c103c882f0e59c9870d85bb82bd3a638`; it has not
-been installed or validated on the device. No device validation of the new
+them (resolving `@loader_path` re-exports to the packaged EncoreApps16), with
+package SHA-256
+`880e95e3c966df9827ff791d143a1786dcbc40f25678932caf7df5ea52bc21cb`. A shadow
+copy of its patcher ran `probe` against Amazon on the device, completing with
+741 findings in under 8 seconds; test24 has not been installed yet. No device validation of the new
 APIs or companion libraries has been performed yet; remaining work is the
 absent-framework APIs and WP3 offline rewrite audit.
 
