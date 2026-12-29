@@ -18,15 +18,15 @@ Not there on iOS 15: exporting an IPA, and the higher memory limit for widgets.
 
 On an iPhone 6s (A9) with iOS 15.8.8, palera1n rootless, signed in to the App Store with a free account:
 
-- **App Store.** ChatGPT, Claude, YouTube, NYTimes and OpenCode were downloaded there. The ring stays at three quarters while the app is decrypted and patched, then fills, and the button reads OPEN. ChatGPT takes about 45 seconds.
-- **iOS 26.** OpenCode and NYTimes are decrypted on the phone. The first such app takes about eight minutes on an A9, because the account is set up for it once; OpenCode, the second one, took nine seconds in all. OpenCode opens. NYTimes ends at launch, on iOS 16 too.
-- **These open to their own screens** (nobody was signed in): Airbnb, bitchat, Brave, ChatGPT, Claude, Crunchyroll, DeepL, Dropbox, LINUX DO, Lumo, Microsoft Authenticator, OpenCode, Perplexity, Prime Video, Proton Authenticator, Drive, Mail, Pass and VPN, SoundCloud, Todoist, Uber and YouTube.
+- **App Store.** Antigravity, ChatGPT, Claude, Duolingo, Gemini, GitHub, Grok, NYTimes, OpenCode and YouTube were downloaded there. The ring stays at three quarters while the app is decrypted and patched, then fills, and the button reads OPEN. ChatGPT takes about 45 seconds.
+- **iOS 26.** Antigravity, NYTimes and OpenCode are decrypted on the phone and open. The first such app takes about eight minutes on an A9, because the account is set up for it once; OpenCode, the second one, took nine seconds in all.
+- **These open to their own screens** (nobody was signed in): Airbnb, Antigravity, bitchat, Brave, ChatGPT, Claude, Crunchyroll, DeepL, Dropbox, Duolingo, Gemini, GitHub, Grok, LINUX DO, Lumo, Microsoft Authenticator, NYTimes, OpenCode, Perplexity, Prime Video, Proton Authenticator, Drive, Mail, Pass and VPN, SoundCloud, Todoist, Uber and YouTube.
 - **Widgets** of Todoist, SoundCloud, Lumo, Proton VPN and Crunchyroll appear in the gallery and draw.
 - Halide and Wise do not open: Halide counts on more of iOS 18 than there are stand-ins for, and Wise has protection of its own against changed apps.
 
 On an iPhone X with iOS 15.6 (19G71, RootHide), with the version this began as: Lightroom reaches its login, SoundCloud plays, AIDA64 and Amazon work, and `encore-patch restore` puts the original files back byte for byte.
 
-iOS 15.0 was not tested on a phone. What the library, the hooks and the patcher take from the system was compared with the files of iOS 15.0 (19A346): all of it is there, except two functions of the Swift runtime that the library brings ([Unique.c](../shims/older15/runtime/Unique.c)). Rootful jailbreaks were not tested on iOS 15 either.
+iOS 15.0 was not tested on a phone. What the library, the hooks and the patcher take from the system was compared with the files of iOS 15.0 (19A346): all of it is there, except two functions of the Swift runtime that the library brings ([Unique.c](../shims/older15/runtime/Unique.c)). Rootful jailbreaks were not tested on iOS 15 either, nor was buying an app that the account never had: that asks for a fingerprint.
 
 That an app opens does not say that all of it works. What is simpler than on iOS 16:
 
@@ -43,6 +43,7 @@ That an app opens does not say that all of it works. What is simpler than on iOS
 - **SwiftUI of iOS 16.** [shims/older15/swiftui](../shims/older15/swiftui) has the layouts and grids, navigation, sheets with detents, text, shapes, windows for a value, editable lists and the other public parts, in a module that calls itself SwiftUI. Functions that Apple lets apps compile in have to return exactly Apple's type.
 - **UIKit of iOS 16.** [shims/older15/uikit](../shims/older15/uikit) adds edit menus, sheet detents, paste controls, calendars and bar items as real methods and classes.
 - **Swift metadata.** Compilers for newer systems leave out the caches that iOS 15's Swift runtime writes to; the patcher adds them (`encore_give_caches`), also in files that need nothing else.
+- **Shaders** become Metal 2.4, the newest that iOS 15 compiles (3.0 on iOS 16: [metallib.cpp](../tweak/patcher/metallib.cpp)).
 - **Texts.** iOS 15 cannot read `.loctable`: the patcher writes the older files next to it.
 - **Companion libraries and probe safety.** [ios15/parts.py](../tweak/ios15/parts.py) packages `EncoreApps16.dylib` and the seven companion libraries (`libswiftObservation`, `libswiftSynchronization`, `libswift_errno`, `libswift_stdio`, `libswift_signal`, `ImagePlayground`, `ContactProvider`) under `/usr/lib/encore-lite/15/`, built for iOS 15.0 and later. `encore-patch probe` reads packaged libraries' exports directly from disk instead of calling `dlopen` on them, so re-exports of `EncoreApps16` cannot deadlock the patcher.
 - **Device binaries built for iOS 15.0.** [tweak/build.py](../tweak/build.py) compiles the binaries and [build_decrypt_helper.sh](../scripts/build_decrypt_helper.sh) `--ios15` directly against the iPhoneOS SDK with deployment target 15.0 (rather than Catalyst), so ARC does not reference libobjc register thunks absent on iOS 15.
@@ -84,6 +85,7 @@ Then assemble the package and run the Mac-side checks:
 ```
 python3 tweak/build.py                                       unified packages (also needs the iOS 16 and 17 inputs)
 python3 scripts/build_ios15_test_package.py                  RootHide test package for iOS 15 alone, without iOS 16/17 inputs
+python3 tweak/tests/processor.py                             instructions of newer processors and what takes their place
 python3 tweak/tests/system15.py                              host selection and capability gates
 python3 tweak/tests/fixture_waiting.py                       launch gating
 python3 tweak/tests/firmware.py                              package dependencies and preinst/postinst/postrm scripts

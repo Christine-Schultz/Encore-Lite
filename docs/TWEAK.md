@@ -252,6 +252,14 @@ seconds. Nothing of the account leaves the phone, except to Apple.
 The App Store is told iOS 27.2, so it delivers these apps by itself. While one is downloaded, decrypted and patched there is one ring, in the App
 Store and on the Home Screen: it stops at three quarters until the patch is done.
 
+## Newer instructions (0.6.0)
+
+Apps are built for the oldest phone that runs the iOS they ask for, and use its instructions without looking whether they are there: CRC32 since the A10, atomic
+operations (`CAS`, `LDADD`) since the A11, `LDAPR` since the A12 and `STLUR` since the A13. On an older phone the app ends at the first one; Antigravity has more than
+10000 of them. `encore-patch` asks the processor what it knows and replaces the others ([processor.cpp](../tweak/patcher/processor.cpp)): each becomes a branch to a few
+instructions that do the same, in a segment `__ENCORE` before `__LINKEDIT`. Only code is touched: a word has to be reached from the start of a function, or
+look like an instruction among instructions. `tweak/tests/processor.py` runs 1792 forms of them on a Mac next to what takes their place.
+
 ## Apps from decrypt.day (0.4.0)
 
 iOS 16's kernel cannot open the encryption of apps that need iOS 26 or 27 (`fairplayOpen` fails with -42028, also when the app is caught at its

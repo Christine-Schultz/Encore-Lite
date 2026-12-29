@@ -88,7 +88,7 @@ MODULES = [
     ('Encore17', ['../tweak/ios17/compat/Encore17.swift'], None, []),
     ('EncoreSwift26', ['../tweak/ios17/compat/Swift26.swift'], 'Swift', []),
     ('EncoreSpan', ['../tweak/ios17/compat/Span26.swift'], 'Swift', ['-enable-experimental-feature', 'LifetimeDependence']),
-    ('EncoreObservations', ['../tweak/ios17/compat/Observations26.swift'], 'Observation', []),
+    ('EncoreObservations', ['missing/observation/Observations.swift'], 'Observation', []),
     ('EncoreStoreKit26', ['../tweak/ios17/compat/StoreKit26.swift'], 'StoreKit', []),
     ('EncoreSmall26', ['../tweak/ios17/compat/Small26.swift'], None, []),
 ]
@@ -155,7 +155,6 @@ SALVAGED = [
     ('EncoreInt128', folder('missing/runtime/Int128'), 'Swift', ['-Onone', '-enable-builtin-module'] + [a for v in ('6.0', '6.2', '6.4') for a in ('-Xfrontend', '-define-availability', '-Xfrontend', 'SwiftStdlib %s:iOS 17.0' % v)]),
     ('EncoreLimitedAvailability', ['older16/LimitedAvailability.swift'], 'SwiftUI', []),
     ('EncoreWebSignIn', ['../tweak/ios17/compat/WebSignIn17.swift'], '_AuthenticationServices_SwiftUI', []),
-    ('EncoreObservations', ['missing/observation/Observations.swift'], 'Observation', []),
     ('EncoreConcurrencyMore', ['missing/runtime/ConcurrencyMore.swift', 'missing/runtime/JobPriority.swift'], 'Swift', ['-Xfrontend', '-enable-builtin-module']),
     ('EncoreIntentMore', folder('intents'), 'AppIntents', []),
     ('EncoreFoundationSeam', folder('modern/swift/Foundation'), 'Foundation', []),
