@@ -33,6 +33,16 @@ public struct UIImageReader {
     public func image(data: Data) async -> UIImage? { await Task.detached { self.image(data: data) as UIImage? }.value }
 }
 
+// MARK: Buttons of glass (iOS 26)
+
+// The closest looks that older systems have, in the shape of glass. Apps for iOS 26 call these without asking, and what a missing one
+// "returned" was read as a button's configuration (the Windows App, issue 6). As functions, they have the names Apple's have in the type.
+private func capsule(_ look: UIButton.Configuration) -> UIButton.Configuration { var look = look; look.cornerStyle = .capsule; return look }
+@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV5glassAEyFZ") public func encoreGlassButton() -> UIButton.Configuration { capsule(.gray()) }
+@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV14prominentGlassAEyFZ") public func encoreProminentGlassButton() -> UIButton.Configuration { capsule(.filled()) }
+@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV10clearGlassAEyFZ") public func encoreClearGlassButton() -> UIButton.Configuration { capsule(.plain()) }
+@_silgen_name("$sSo8UIButtonC5UIKitE13ConfigurationV19prominentClearGlassAEyFZ") public func encoreProminentClearGlassButton() -> UIButton.Configuration { capsule(.tinted()) }
+
 // MARK: List rows
 
 extension UIListContentConfiguration {
