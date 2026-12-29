@@ -49,9 +49,6 @@ def main(argv=None):
     p.add_argument('--drop-unknown-extensions', action='store_true',
                    help='remove extensions whose point iOS 16 does not know')
     p.add_argument('--report', help='write the patch report JSON here')
-    p.add_argument('--hook-entitlements', action='store_true',
-                   help='add dynamic-codesigning etc. to executables '
-                        '(inline-hook experiment; needs a real signer)')
 
     p = sub.add_parser('verify', help='structurally verify a patched IPA')
     p.add_argument('--ipa', required=True)
@@ -89,7 +86,8 @@ def main(argv=None):
                                  result['signing'].get('signer')))
             for warning in result['warnings']:
                 print('  warning: ' + warning)
-            print('  TrollStore install / device launch: NOT VERIFIED')
+            print('  TrollStore install/launch verified for PasteNow 2.47 on '
+                  'iOS 16.6.1; this app still needs a device test')
             return 0
         if args.command == 'verify':
             result = validator.verify_ipa(args.ipa, args.target_ios)

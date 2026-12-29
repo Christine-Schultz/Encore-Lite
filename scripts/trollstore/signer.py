@@ -3,9 +3,9 @@
 TrollStore re-signs what it installs (its CoreTrust bypass), so the output
 needs a structurally valid ad-hoc signature with the app's own entitlements
 -- not the jailbreak entitlement set, some of which TrollStore refuses
-(plainSigning in tweak/patcher/main.mm).  Whether a given signature state
-installs and launches is NOT VERIFIED until it has run on a TrollStore
-device; this module only produces the same state the on-device export does.
+(plainSigning in tweak/patcher/main.mm).  Install/launch of a signed
+output is verified for PasteNow 2.47 on iOS 16.6.1 (unsigned output was
+also accepted); any other app still needs its own device test.
 """
 import os
 import plistlib
@@ -96,11 +96,17 @@ def sign_app(app, signer):
     bundles.sort(key=lambda p: -p.count(os.sep))
     bundles.append(app)
     bundle_signed = []
+    bundles_skipped = []
     if signer == 'codesign':
         for bundle in bundles:
             executable = _bundle_executable(bundle)
-            ents = entitlements.get(executable, {}) if executable else {}
-            sign_file(bundle, ents, signer)
+            # Signing the bundle re-signs its executable; with no resolved
+            # executable/entitlements that would overwrite the entitlements
+            # just signed with an empty set.  Skip, as resign_bundles does.
+            if not executable or executable not in entitlements:
+                bundles_skipped.append(os.path.relpath(bundle, app))
+                continue
+            sign_file(bundle, entitlements[executable], signer)
             bundle_signed.append(os.path.relpath(bundle, app))
     verify = None
     if signer == 'codesign':
@@ -112,5 +118,7 @@ def sign_app(app, signer):
             raise SigningError('codesign --verify --strict --deep failed: %s'
                                % verify['stderr'])
     return {'signer': signer, 'files_signed': signed,
-            'bundles_signed': bundle_signed, 'verify': verify,
-            'trollstore_install': 'NOT VERIFIED'}
+            'bundles_signed': bundle_signed,
+            'bundles_skipped': bundles_skipped, 'verify': verify,
+            'trollstore_install': 'verified for PasteNow 2.47 on iOS 16.6.1; '
+                                  'not verified for this app'}

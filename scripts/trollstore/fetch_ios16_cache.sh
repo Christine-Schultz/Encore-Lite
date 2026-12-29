@@ -19,10 +19,27 @@ BUILD="20H392"
 DEST="build/ios16-cache"
 WORK="build/ios16-cache-download"
 
-if [ -f "$DEST/dyld_shared_cache_arm64" ] && ls "$DEST"/dyld_shared_cache_arm64.* >/dev/null 2>&1; then
+# A complete cache is the main file plus a contiguous, non-empty set of
+# numbered subcaches (.1, .2, ...).  Anything less -- e.g. an interrupted
+# copy that left only the main file and .1 -- must not be treated as done.
+cache_complete() {
+  dir="$1"
+  [ -s "$dir/dyld_shared_cache_arm64" ] || return 1
+  n=1
+  while [ -e "$dir/dyld_shared_cache_arm64.$n" ]; do
+    [ -s "$dir/dyld_shared_cache_arm64.$n" ] || return 1
+    n=$((n + 1))
+  done
+  [ "$n" -gt 1 ]
+}
+
+if cache_complete "$DEST"; then
   echo "Cache already present in $DEST:"
   ls -lh "$DEST"/dyld_shared_cache_arm64*
   exit 0
+fi
+if [ -e "$DEST/dyld_shared_cache_arm64" ]; then
+  echo "Existing cache in $DEST is incomplete; fetching it again."
 fi
 
 command -v ipsw >/dev/null || {
@@ -44,13 +61,31 @@ ipsw extract --dyld --dyld-arch arm64 -o "$WORK/extracted" "$IPSW"
 MAIN=$(find "$WORK/extracted" -name 'dyld_shared_cache_arm64' -type f | head -1)
 [ -n "$MAIN" ] || { echo "FAIL: dyld_shared_cache_arm64 not in extraction:"; find "$WORK/extracted" -type f | head -20; exit 1; }
 SRC_DIR=$(dirname "$MAIN")
-cp "$SRC_DIR"/dyld_shared_cache_arm64 "$DEST"/
-for sub in "$SRC_DIR"/dyld_shared_cache_arm64.*; do
-  [ -f "$sub" ] && cp "$sub" "$DEST"/
+cache_complete "$SRC_DIR" || {
+  echo "FAIL: extracted cache in $SRC_DIR is incomplete (main file plus contiguous numbered subcaches expected):"
+  ls -lh "$SRC_DIR"/dyld_shared_cache_arm64* 2>/dev/null || true
+  exit 1
+}
+# Stage beside the destination and verify sizes before swapping anything
+# in, so an interrupted copy cannot leave a half-written cache in $DEST
+# that a later run would mistake for a complete one.
+STAGE="$WORK/staged-cache"
+rm -rf "$STAGE"; mkdir -p "$STAGE"
+for src in "$SRC_DIR"/dyld_shared_cache_arm64 "$SRC_DIR"/dyld_shared_cache_arm64.*; do
+  [ -f "$src" ] || continue
+  cp "$src" "$STAGE"/
+  src_size=$(wc -c < "$src")
+  dst_size=$(wc -c < "$STAGE/$(basename "$src")")
+  [ "$src_size" = "$dst_size" ] || {
+    echo "FAIL: size mismatch copying $(basename "$src") ($src_size != $dst_size)"
+    exit 1
+  }
 done
-
-ls "$DEST"/dyld_shared_cache_arm64.* >/dev/null 2>&1 || {
-  echo "FAIL: no numbered subcaches extracted beside the main cache in $DEST"
+cache_complete "$STAGE" || { echo "FAIL: staged cache in $STAGE is incomplete"; exit 1; }
+rm -f "$DEST"/dyld_shared_cache_arm64 "$DEST"/dyld_shared_cache_arm64.*
+mv "$STAGE"/dyld_shared_cache_arm64 "$STAGE"/dyld_shared_cache_arm64.* "$DEST"/
+cache_complete "$DEST" || {
+  echo "FAIL: cache in $DEST is incomplete after install"
   exit 1
 }
 echo "== cache ready =="

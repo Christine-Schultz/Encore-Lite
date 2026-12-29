@@ -96,7 +96,10 @@ def patch_ipa(ipa_path, output, libraries_dir=None, compat_lib=None,
     report = {'ipa': os.path.abspath(ipa_path), 'output': os.path.abspath(output),
               'target_ios': target_ios, 'files': [], 'embedded': [],
               'minimum_os': [], 'removed': [], 'warnings': [],
-              'trollstore_install': 'NOT VERIFIED', 'device_launch': 'NOT VERIFIED'}
+              'trollstore_install': 'verified for PasteNow 2.47 on iOS 16.6.1; '
+                                    'not verified for this app',
+              'device_launch': 'verified for PasteNow 2.47 on iOS 16.6.1; '
+                               'not verified for this app'}
     if os.path.abspath(ipa_path) == os.path.abspath(output):
         raise PatchError('output must differ from input; the original IPA is never modified', report)
     detector.configure_tbds(tbds)
@@ -113,11 +116,18 @@ def patch_ipa(ipa_path, output, libraries_dir=None, compat_lib=None,
     if not libraries_dir:
         libraries_dir = os.path.dirname(os.path.abspath(compat_lib))
     catalog_path = catalog or detector.DEFAULT_CATALOG
-    has_catalog = os.path.isfile(catalog_path)
-    has_tbds = os.path.isdir(rewrite_app.IOS16_TBDS)
+    # Existence is not enough: an empty catalog file or an empty .tbd
+    # directory would satisfy the gate while classifying nothing, silently
+    # producing a broken package -- exactly what the gate exists to stop.
+    catalog_set = rewrite_app.load_catalog(catalog_path)
+    has_catalog = bool(catalog_set)
+    has_tbds = os.path.isdir(rewrite_app.IOS16_TBDS) and any(
+        name.endswith('.tbd') and
+        os.path.getsize(os.path.join(rewrite_app.IOS16_TBDS, name)) > 0
+        for name in os.listdir(rewrite_app.IOS16_TBDS))
     if not has_catalog and not has_tbds and not allow_unknown:
         raise PatchError(
-            'no static symbol source: neither %s nor %s exists. Without the '
+            'no static symbol source: neither %s nor %s has usable entries. Without the '
             'SDK16 catalog or the iOS 16 .tbd files, missing imports cannot be '
             'distinguished from present ones. Generate them on the Mac '
             '(scripts/build_sdk_catalog.py / scripts/build_ios16_tbds.py) or '
@@ -129,7 +139,6 @@ def patch_ipa(ipa_path, output, libraries_dir=None, compat_lib=None,
         raise PatchError('compat library exports nothing (bad export trie?): %s' % compat_lib, report)
     reexport_overlays = {leaf for leaf in
                          (rewrite_app.overlay_leaf_for_library(p) for p in reexports) if leaf}
-    catalog_set = rewrite_app.load_catalog(catalog_path)
     forced_set = rewrite_app.load_set(forced or detector.DEFAULT_FORCED)
     overlays = detector.overlay_symbols()
     report['compat'] = {'library': os.path.abspath(compat_lib),

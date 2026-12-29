@@ -32,6 +32,7 @@ def render_analysis(analysis, detection=None):
                   '  Total unique system imports: %d' % summary['total_unique_system_imports'],
                   '  Available from iOS 16: %d' % summary['available_ios16'],
                   '  Implemented by EncoreApps16: %d' % summary['implemented_by_encore'],
+                  '  Supplied by an embedded provided library: %d' % summary.get('provided_library', 0),
                   '  Only in iOS 16 Swift overlay: %d' % summary['overlay_only'],
                   '  Missing, unimplemented (will weak-link): %d' % summary['missing_unimplemented'],
                   '  Unknown (no static evidence): %d' % summary['unknown']]
@@ -46,7 +47,7 @@ def render_analysis(analysis, detection=None):
     lines += ['', 'Compatibility Status',
               '  %s' % ('Unsupported: ' + '; '.join(analysis['problems'])
                         if analysis['problems'] else
-                        'Structurally supported; device verification NOT VERIFIED')]
+                        'Structurally supported; this app still needs a device test')]
     return '\n'.join(lines)
 
 
@@ -56,6 +57,6 @@ def render_verify(result):
         mark = 'ok ' if check['ok'] else ('warn' if check['level'] == 'warn' else 'FAIL')
         lines.append('  [%s] %s%s' % (mark, check['name'],
                                       ': ' + check['detail'] if check['detail'] else ''))
-    lines.append('TrollStore install: NOT VERIFIED')
-    lines.append('Device launch: NOT VERIFIED')
+    lines.append('TrollStore install/launch verified for PasteNow 2.47 on '
+                 'iOS 16.6.1; this app still needs a device test')
     return '\n'.join(lines)

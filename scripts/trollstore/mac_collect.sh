@@ -36,15 +36,27 @@ ls "$CACHE".* >/dev/null 2>&1 || log "WARN: no numbered subcaches beside $CACHE 
 log "cache: $CACHE"
 
 log "== build EncoreApps16 =="
+# Remove every output this script packages, so a failed or partial build
+# can never ship stale artifacts from a previous run as if they were new.
+rm -rf build/mobile build/sdk131/ios16_tbds build/observation \
+       build/synchronization build/uikit build/image-playground \
+       build/contacts build/swift-darwin build/swift-signal
+rm -f build/sdk/SDK16.tsv
 python3 scripts/build_lite.py --cache "$CACHE" >>"$LOG" 2>&1 \
   || fail "build_lite.py failed; see $LOG"
 [ -f build/mobile/EncoreApps16.dylib ] || fail "build/mobile/EncoreApps16.dylib not produced"
 file build/mobile/EncoreApps16.dylib | tee -a "$LOG"
 
 log "== symbol catalog + provided libraries =="
+# Required artifacts: without EncoreApps16 (checked above), the .tbd set or
+# the catalog, the handoff is useless to the pipeline -- fail, don't warn.
+ls build/sdk131/ios16_tbds/*.tbd >/dev/null 2>&1 \
+  || fail "no iOS 16 .tbd files in build/sdk131/ios16_tbds (build_lite.py should produce them); see $LOG"
 # build_lite.py does not produce these; the TrollStore pipeline needs them.
 python3 scripts/build_sdk_catalog.py >>"$LOG" 2>&1 \
   || fail "build_sdk_catalog.py failed; see $LOG"
+[ -s build/sdk/SDK16.tsv ] \
+  || fail "build/sdk/SDK16.tsv missing or empty after build_sdk_catalog.py; see $LOG"
 # build_ios16_tbds.py does not emit libSystem.B.dylib.tbd, but the
 # Observation / swift-darwin / swift-signal links reference it. A minimal
 # stub is enough: those links only need the install name present.
@@ -71,7 +83,7 @@ bash shims/swift-darwin/build.sh "$PWD/build/sdk131/ios16_tbds" >>"$LOG" 2>&1 \
 bash shims/swift-signal/build.sh "$PWD/build/sdk131/ios16_tbds" >>"$LOG" 2>&1 \
   || log "WARN: swift-signal build failed; see $LOG (continuing without it)"
 # _cache_images.txt: every cache image path, from the .tbd install names.
-python3 - <<'PYEOF' >>"$LOG" 2>&1 || log "WARN: _cache_images.txt generation failed"
+python3 - <<'PYEOF' >>"$LOG" 2>&1 || fail "_cache_images.txt generation failed; see $LOG"
 import pathlib, re
 tbds = pathlib.Path('build/sdk131/ios16_tbds')
 names = []
@@ -82,6 +94,8 @@ for p in tbds.glob('*.tbd'):
 (tbds / '_cache_images.txt').write_text('\n'.join(sorted(names)) + '\n')
 print(f'_cache_images.txt: {len(names)} images')
 PYEOF
+[ -s build/sdk131/ios16_tbds/_cache_images.txt ] \
+  || fail "build/sdk131/ios16_tbds/_cache_images.txt missing or empty; see $LOG"
 
 log "== offline pipeline tests =="
 python3 -m unittest discover -s tests/trollstore >>"$LOG" 2>&1 \
@@ -91,10 +105,10 @@ log "tests: OK"
 log "== pack handoff =="
 rm -rf "$OUT/artifacts"; mkdir -p "$OUT/artifacts"
 cp -R build/mobile "$OUT/artifacts/mobile"
-[ -f build/sdk/SDK16.tsv ] && cp build/sdk/SDK16.tsv "$OUT/artifacts/" \
-  || log "WARN: build/sdk/SDK16.tsv missing"
-[ -d build/sdk131/ios16_tbds ] && cp -R build/sdk131/ios16_tbds "$OUT/artifacts/" \
-  || log "WARN: build/sdk131/ios16_tbds missing"
+cp build/sdk/SDK16.tsv "$OUT/artifacts/" \
+  || fail "cannot pack build/sdk/SDK16.tsv"
+cp -R build/sdk131/ios16_tbds "$OUT/artifacts/" \
+  || fail "cannot pack build/sdk131/ios16_tbds"
 for dir in observation synchronization uikit image-playground contacts \
            swift-darwin swift-signal; do
   [ -d "build/$dir" ] && cp -R "build/$dir" "$OUT/artifacts/" \

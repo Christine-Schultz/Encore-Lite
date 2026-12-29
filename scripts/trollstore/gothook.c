@@ -86,21 +86,33 @@ void MSHookFunction(void *target, void *replacement, void **original) {
                     uintptr_t *slots =
                         (uintptr_t *)(sect->addr + (uintptr_t)slide);
                     size_t n = sect->size / sizeof(uintptr_t);
-                    int made_writable = 0;
+                    int made_writable = 0, writable = 0;
+                    uintptr_t page = (uintptr_t)slots & ~0x3fffULL;
+                    // Exactly the pages the section spans; overshooting by
+                    // a page can hit an unmapped page and fail wholesale.
+                    size_t span = (size_t)(((uintptr_t)slots + sect->size
+                                            + 0x3fff) & ~0x3fffULL) - page;
                     for (size_t k = 0; k < n; k++) {
                         if (strip_pac(slots[k]) != want) continue;
                         if (!made_writable) {
-                            uintptr_t page = (uintptr_t)slots & ~0x3fffULL;
-                            mprotect((void *)page,
-                                     ((sect->size + 0x3fff) & ~0x3fffULL) + 0x4000,
-                                     1 | 2);  // RW; __DATA_CONST is RO after fixup
+                            // RW; __DATA_CONST is RO after fixup.  If the
+                            // pages cannot be made writable, degrade to
+                            // patched=0 for this section instead of
+                            // writing through a read-only page and crashing.
+                            writable = mprotect((void *)page, span, 1 | 2) == 0;
                             made_writable = 1;
                         }
+                        if (!writable) break;
                         slots[k] = (uintptr_t)replacement;
                         patched++;
                     }
+                    if (writable) {
+                        int prot = seg->initprot ? seg->initprot : 1;
+                        mprotect((void *)page, span, prot);
+                    }
                 }
             }
+            if (lc->cmdsize < 8) break;
             cmd += lc->cmdsize;
         }
         images++;

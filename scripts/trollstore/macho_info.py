@@ -30,6 +30,16 @@ LC_BUILD_VERSION = 0x32
 LC_DYLD_EXPORTS_TRIE = 0x80000033
 LC_DYLD_INFO = 0x22
 LC_DYLD_INFO_ONLY = 0x80000022
+LC_FUNCTION_STARTS = 0x26
+LC_DATA_IN_CODE = 0x29
+LC_CODE_SIGN_DRS = 0x2B
+LC_SEGMENT_SPLIT_INFO = 0x1E
+LC_LINKER_OPTIMIZATION_HINT = 0x6E
+LC_SYMTAB = 0x2
+# linkedit_data_command: cmd, cmdsize, dataoff, datasize
+_LINKEDIT_CMDS = frozenset((LC_FUNCTION_STARTS, LC_DATA_IN_CODE, LC_CODE_SIGN_DRS,
+                            LC_SEGMENT_SPLIT_INFO, LC_LINKER_OPTIMIZATION_HINT,
+                            LC_CODE_SIGNATURE))
 HEADER_LIMIT = 16384  # iOS 16 refuses longer executable headers on some phones
 
 FILETYPES = {1: 'object', 2: 'execute', 6: 'dylib', 7: 'dylinker',
@@ -48,23 +58,43 @@ def is_macho(data):
 
 
 def load_commands(data):
-    """[(cmd, cmdsize, offset)] for a thin 64-bit Mach-O; [] otherwise."""
+    """[(cmd, cmdsize, offset)] for a thin 64-bit Mach-O; [] otherwise.
+
+    Parsing stops at the first malformed command: cmdsize must be at least
+    8 and the command must lie inside both the file and the declared
+    sizeofcmds region, so a forged header cannot walk past the data."""
     if magic_of(data) != MH_MAGIC_64 or len(data) < 32:
         return []
     ncmds, sizeofcmds = struct.unpack_from('<II', data, 16)
+    limit = min(len(data), 32 + sizeofcmds)
     out, off = [], 32
     for _ in range(ncmds):
-        if off + 8 > len(data):
+        if off + 8 > limit:
             break
         cmd, cmdsize = struct.unpack_from('<II', data, off)
-        if cmdsize < 8 or off + cmdsize > 32 + sizeofcmds + 8:
+        if cmdsize < 8 or off + cmdsize > limit:
             break
         out.append((cmd, cmdsize, off))
         off += cmdsize
     return out
 
 
+def _commands_well_formed(data):
+    """True when every declared load command parsed and they exactly fill
+    sizeofcmds inside the file (no truncated or forged command block)."""
+    if magic_of(data) != MH_MAGIC_64 or len(data) < 32:
+        return False
+    ncmds, sizeofcmds = struct.unpack_from('<II', data, 16)
+    if 32 + sizeofcmds > len(data):
+        return False
+    commands = load_commands(data)
+    return len(commands) == ncmds and \
+        sum(cmdsize for _cmd, cmdsize, _off in commands) == sizeofcmds
+
+
 def _lc_string(data, off, cmdsize):
+    if cmdsize < 12:
+        return None
     name_off, = struct.unpack_from('<I', data, off + 8)
     if name_off >= cmdsize:
         return None
@@ -126,7 +156,7 @@ def describe(data, rel=''):
                 info['install_name'] = name
         elif cmd == LC_RPATH:
             info['rpaths'].append(_lc_string(data, off, cmdsize))
-        elif cmd in (LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64):
+        elif cmd in (LC_ENCRYPTION_INFO, LC_ENCRYPTION_INFO_64) and cmdsize >= 20:
             info['cryptid'] = struct.unpack_from('<I', data, off + 16)[0]
         elif cmd == macho.LC_DYLD_CHAINED_FIXUPS:
             info['chained_fixups'] = True
@@ -173,21 +203,51 @@ def _version(v):
 
 
 def header_room(data):
-    """First file offset used by a segment/section (encore_header_room)."""
+    """First file offset used by segment/section/linkedit data.
+
+    Port of encore_header_room, extended to the linkedit blobs (chained
+    fixups, export trie, code signature, dyld info ranges, function
+    starts, symbol table) so growing the load commands never overwrites
+    them.  When nothing references file data at all (a sectionless dylib),
+    there is no slack: the room ends with the existing load commands."""
     first = len(data)
-    for cmd, _size, off in load_commands(data):
-        if cmd != macho.LC_SEGMENT_64:
-            continue
-        fileoff, = struct.unpack_from('<Q', data, off + 40)
-        if fileoff:
-            first = min(first, fileoff)
-        nsects, = struct.unpack_from('<I', data, off + 64)
-        for i in range(nsects):
-            at = off + 72 + i * 80
-            if at + 52 <= len(data):
+    found = False
+
+    def note(offset):
+        nonlocal first, found
+        if offset and offset < len(data):
+            first = min(first, offset)
+            found = True
+
+    for cmd, cmdsize, off in load_commands(data):
+        if cmd == macho.LC_SEGMENT_64 and cmdsize >= 72:
+            fileoff, = struct.unpack_from('<Q', data, off + 40)
+            note(fileoff)
+            nsects, = struct.unpack_from('<I', data, off + 64)
+            # Only sections that actually fit in the command; a forged
+            # nsects must not turn this into an unbounded loop.
+            nsects = min(nsects, (cmdsize - 72) // 80)
+            for i in range(nsects):
+                at = off + 72 + i * 80
                 sec_off, = struct.unpack_from('<I', data, at + 48)
-                if sec_off:
-                    first = min(first, sec_off)
+                note(sec_off)
+        elif cmd in _LINKEDIT_CMDS and cmdsize >= 16:
+            note(struct.unpack_from('<I', data, off + 8)[0])
+        elif cmd == macho.LC_DYLD_CHAINED_FIXUPS and cmdsize >= 16:
+            note(struct.unpack_from('<I', data, off + 8)[0])
+        elif cmd == LC_DYLD_EXPORTS_TRIE and cmdsize >= 16:
+            note(struct.unpack_from('<I', data, off + 8)[0])
+        elif cmd in (LC_DYLD_INFO, LC_DYLD_INFO_ONLY) and cmdsize >= 48:
+            # rebase/bind/weak_bind/lazy_bind/export offset+size pairs
+            for at in range(off + 8, off + 48, 8):
+                note(struct.unpack_from('<I', data, at)[0])
+        elif cmd == LC_SYMTAB and cmdsize >= 24:
+            note(struct.unpack_from('<I', data, off + 8)[0])   # symoff
+            note(struct.unpack_from('<I', data, off + 16)[0])  # stroff
+    if not found:
+        sizeofcmds = struct.unpack_from('<I', data, 20)[0] \
+            if len(data) >= 32 else 0
+        return min(len(data), 32 + sizeofcmds)
     return first
 
 
@@ -195,7 +255,7 @@ def header_size(data, paths):
     """Header size after renaming load commands per paths (encore_header_size)."""
     size = 32 + struct.unpack_from('<I', data, 20)[0]
     for cmd, cmdsize, off in load_commands(data):
-        if cmd not in macho.DYLIB_CMDS:
+        if cmd not in macho.DYLIB_CMDS or cmdsize < 24:
             continue
         name_off, = struct.unpack_from('<I', data, off + 8)
         if name_off < 24 or name_off >= cmdsize:
@@ -214,12 +274,17 @@ def move_libraries(data, paths):
     """
     if magic_of(data) != MH_MAGIC_64:
         raise ValueError('not a thin arm64 Mach-O')
+    # Renaming rebuilds the whole command block; a truncated/forged block
+    # would silently drop commands or inflate the file, so refuse it.
+    # (Checked only when a rename actually applies, below.)
     old_end = 32 + struct.unpack_from('<I', data, 20)[0]
     first_data = header_room(data)
     commands = bytearray()
     moved = set()
     for cmd, cmdsize, off in load_commands(data):
         if cmd in macho.DYLIB_CMDS:
+            if cmdsize < 24:
+                raise ValueError('bad dylib load command')
             name_off, = struct.unpack_from('<I', data, off + 8)
             if name_off < 24 or name_off >= cmdsize:
                 raise ValueError('bad dylib load command')
@@ -237,6 +302,9 @@ def move_libraries(data, paths):
         commands += data[off:off + cmdsize]
     if not moved:
         return bytes(data), moved
+    if not _commands_well_formed(data):
+        raise ValueError('malformed load command block (ncmds/sizeofcmds '
+                         'do not match the file); refusing to rename libraries')
     if 32 + len(commands) > first_data:
         raise ValueError('no header room for the libraries\' new paths: '
                          'need %d, have %d' % (32 + len(commands), first_data))
@@ -308,10 +376,10 @@ def export_trie_symbols(data):
     works off macOS too.  Re-exported symbols are not included; see
     reexported_libraries()."""
     start = size = 0
-    for cmd, _cmdsize, off in load_commands(data):
-        if cmd == LC_DYLD_EXPORTS_TRIE:
+    for cmd, cmdsize, off in load_commands(data):
+        if cmd == LC_DYLD_EXPORTS_TRIE and cmdsize >= 16:
             start, size = struct.unpack_from('<II', data, off + 8)
-        elif cmd in (LC_DYLD_INFO, LC_DYLD_INFO_ONLY):
+        elif cmd in (LC_DYLD_INFO, LC_DYLD_INFO_ONLY) and cmdsize >= 48:
             start, size = struct.unpack_from('<II', data, off + 40)
     if not start or not size or start + size > len(data):
         return set()
@@ -358,8 +426,8 @@ def extract_entitlements(data):
     entitlement set: plainSigning() there strips exactly those keys for an
     exported IPA because TrollStore refuses some of them."""
     entitlements, identifier = {}, None
-    for cmd, _cmdsize, off in load_commands(data):
-        if cmd != LC_CODE_SIGNATURE:
+    for cmd, cmdsize, off in load_commands(data):
+        if cmd != LC_CODE_SIGNATURE or cmdsize < 16:
             continue
         sig_off, sig_size = struct.unpack_from('<II', data, off + 8)
         if sig_off + 12 > len(data) or \
@@ -409,7 +477,7 @@ def add_load_dylib(data, path):
 
     Returns new bytes, or None when already present / no room.
     """
-    if magic_of(data) != MH_MAGIC_64:
+    if magic_of(data) != MH_MAGIC_64 or not _commands_well_formed(data):
         return None
     for cmd, cmdsize, off in load_commands(data):
         if cmd in macho.DYLIB_CMDS and _lc_string(data, off, cmdsize) == path:

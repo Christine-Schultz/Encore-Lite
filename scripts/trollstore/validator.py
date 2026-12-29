@@ -1,8 +1,8 @@
 """Structural verification of a patched IPA (phase 5, offline half).
 
-Passing here means the package is internally consistent.  It does not mean
-TrollStore will install it or that the app launches on iOS 16.6.1; both are
-NOT VERIFIED until tested on a device.
+Passing here means the package is internally consistent.  TrollStore
+install and launch are verified for PasteNow 2.47 on iOS 16.6.1, but any
+other app still needs its own device test.
 """
 import os
 import tempfile
@@ -48,7 +48,14 @@ def verify_app(app, target_ios='16.6.1'):
     target = analyzer.version_tuple(target_ios)
     minimum = analyzer.version_tuple(analysis.get('minimum_os') or '0')
     check('bundle-id', bool(analysis['bundle_id']), analysis['bundle_id'] or 'missing')
-    check('minimum-os', minimum <= target,
+    check('analysis-problems', not analysis['problems'],
+          '; '.join(analysis['problems']))
+    executable = analysis.get('executable')
+    check('main-executable', bool(executable) and executable in files,
+          executable or 'missing CFBundleExecutable')
+    # An unparseable MinimumOSVersion yields (), which would compare as
+    # older than any target; it must fail instead of passing.
+    check('minimum-os', bool(minimum) and bool(target) and minimum <= target,
           'MinimumOSVersion=%s target=%s' % (analysis['minimum_os'], target_ios))
     check('no-encrypted-macho', not analysis['summary']['encrypted'],
           ', '.join(analysis['summary']['encrypted']))
@@ -86,14 +93,17 @@ def verify_app(app, target_ios='16.6.1'):
     check('code-signature-present', signed,
           'no LC_CODE_SIGNATURE found; sign before installing', level='warn')
     for ext in analysis['extensions']:
+        ext_minimum = analyzer.version_tuple(ext.get('minimum_os') or '0')
         check('extension-minimum-os:%s' % ext['path'],
-              analyzer.version_tuple(ext.get('minimum_os') or '0') <= target,
+              bool(ext_minimum) and ext_minimum <= target,
               'MinimumOSVersion=%s' % ext.get('minimum_os'))
     ok = all(c['ok'] for c in checks if c['level'] == 'error')
     return {'ok': ok, 'target_ios': target_ios, 'checks': checks,
             'analysis': analysis,
-            'trollstore_install': 'NOT VERIFIED',
-            'device_launch': 'NOT VERIFIED'}
+            'trollstore_install': 'verified for PasteNow 2.47 on iOS 16.6.1; '
+                                  'not verified for this app',
+            'device_launch': 'verified for PasteNow 2.47 on iOS 16.6.1; '
+                             'not verified for this app'}
 
 
 def verify_ipa(ipa_path, target_ios='16.6.1'):

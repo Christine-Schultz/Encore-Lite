@@ -26,9 +26,17 @@ def extract_ipa(ipa_path, dest):
         bad = archive.testzip()
         if bad is not None:
             raise IPAError('corrupt zip entry: %s' % bad)
+        seen = set()
         for info in archive.infolist():
             name = info.filename
-            if not name or name.endswith('/'):
+            if not name:
+                continue
+            # A repeated name lets a later entry write through a symlink an
+            # earlier entry planted; no legitimate IPA repeats entries.
+            if name.rstrip('/') in seen:
+                raise IPAError('duplicate entry in IPA: %r' % name)
+            seen.add(name.rstrip('/'))
+            if name.endswith('/'):
                 continue
             parts = name.split('/')
             if name.startswith('/') or '..' in parts or '' in parts[:-1]:
@@ -40,7 +48,9 @@ def extract_ipa(ipa_path, dest):
             mode = info.external_attr >> 16
             if stat.S_ISLNK(mode):
                 link = archive.read(info).decode('utf-8', 'replace')
-                resolved = os.path.normpath(os.path.join(os.path.dirname(target), link))
+                # realpath, not normpath: a chain through an earlier symlink
+                # (a -> ., b -> a/../../outside) must not escape lexically.
+                resolved = os.path.realpath(os.path.join(os.path.dirname(target), link))
                 if os.path.isabs(link) or \
                         os.path.commonpath([dest_real, resolved]) != dest_real:
                     # A link escaping the bundle cannot be sealed or installed
@@ -52,7 +62,10 @@ def extract_ipa(ipa_path, dest):
                 continue
             if mode and not stat.S_ISREG(mode):
                 raise IPAError('unsupported special file in IPA: %s' % name)
-            with archive.open(info) as src, open(target, 'wb') as out:
+            if os.path.islink(target):
+                os.unlink(target)
+            flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, 'O_NOFOLLOW', 0)
+            with archive.open(info) as src, os.fdopen(os.open(target, flags, 0o666), 'wb') as out:
                 shutil.copyfileobj(src, out)
             if mode:
                 os.chmod(target, mode & 0o777)
@@ -62,10 +75,16 @@ def extract_ipa(ipa_path, dest):
 def find_app(extracted):
     """The single Payload/*.app in an extracted IPA."""
     payload = os.path.join(extracted, 'Payload')
-    if not os.path.isdir(payload):
+    if os.path.islink(payload) or not os.path.isdir(payload):
         raise IPAError('IPA has no Payload/ directory')
-    apps = sorted(d for d in os.listdir(payload)
-                  if d.endswith('.app') and os.path.isdir(os.path.join(payload, d)))
+    apps = []
+    for d in sorted(os.listdir(payload)):
+        if not d.endswith('.app'):
+            continue
+        if os.path.islink(os.path.join(payload, d)):
+            raise IPAError('Payload/*.app is a symlink: %s' % d)
+        if os.path.isdir(os.path.join(payload, d)):
+            apps.append(d)
     if not apps:
         raise IPAError('IPA has no Payload/*.app bundle')
     if len(apps) > 1:

@@ -19,25 +19,61 @@ time. The Mach-O rewriting core is the existing `scripts/rewrite_app.py`.
 - arm64 Opus headers/static library (`brew install opus`) to build
   EncoreApps16.
 - The iOS 16 dyld shared cache (`dyld_shared_cache_arm64`) with its numbered
-  subcaches beside it, from the OS cryptex or firmware. Do not download
-  system binaries from untrusted sources.
+  subcaches beside it, from the OS cryptex or firmware.
+  `scripts/trollstore/fetch_ios16_cache.sh` downloads the iPhone X
+  iOS 16.7.16 IPSW from Apple (via blacktop's `ipsw` tool,
+  `brew install blacktop/tap/ipsw`) and extracts the arm64 cache into
+  `build/ios16-cache/`. Do not download system binaries from untrusted
+  sources.
 - An already-decrypted IPA. Encrypted (FairPlay, `cryptid != 0`) input is
   rejected; this tool does not decrypt.
-- `codesign` (macOS) or `ldid` for ad-hoc signing.
+- `codesign` (macOS) or `ldid` for ad-hoc signing, or `--signer none`:
+  TrollStore re-signs on install and accepts unsigned output (verified
+  with PasteNow on iOS 16.6.1).
 
 ## Build the compatibility libraries
 
 ```sh
+sh scripts/trollstore/fetch_ios16_cache.sh   # once: cache into build/ios16-cache/
+sh scripts/trollstore/mac_collect.sh         # build everything, pack a handoff
+```
+
+`mac_collect.sh` runs `scripts/build_lite.py` (producing
+`build/mobile/EncoreApps16.dylib`), builds the symbol catalog and the
+provided libraries, runs the pipeline tests, and packs the outputs with a
+sha256 manifest into `trollstore-mac-handoff.tar.gz`. It fails rather than
+packing an incomplete or stale set: EncoreApps16, `build/sdk/SDK16.tsv`
+and the iOS 16 `.tbd` set are required. Building by hand also works:
+
+```sh
 python3 scripts/build_lite.py --cache /path/to/dyld_shared_cache_arm64
-# produces build/mobile/EncoreApps16.dylib
 ```
 
 The patch step also needs the other provided libraries an app references
 (libswiftObservation, libswiftSynchronization, libswift_errno/_stdio/_signal,
 ImagePlayground, ContactProvider, and EncoreUIKit16) in one directory —
-the same set the on-device package embeds. Pass that directory with
-`--libraries`. If a referenced library is missing, patching fails with the
-file name instead of producing an IPA that cannot launch.
+the same set the on-device package embeds. Assemble that directory (for
+example `build/provided-libs/`) from the `mac_collect.sh` outputs and pass
+it with `--libraries`. If a referenced provided library is missing,
+patching fails with the file name instead of producing an IPA that cannot
+launch; the one exception is EncoreUIKit16, which is embedded when
+supplied and only warned about when absent.
+
+Optionally build the GOT-rebinding hook library into the same directory:
+
+```sh
+sh scripts/trollstore/build_gothook.sh build/provided-libs
+# produces build/provided-libs/libEncoreGOTHook.dylib
+```
+
+When `libEncoreGOTHook.dylib` is present in the `--libraries` directory,
+patching embeds it in `Frameworks/e` and adds an `LC_LOAD_DYLIB` for it to
+the embedded EncoreApps16, so its `MSHookFunction` is loaded before
+Encore's constructors look it up via `dlsym(RTLD_DEFAULT)`. It rebinds
+`__got`/`__la_symbol_ptr` slots in the app's own images (inline patching
+of dyld-cache code is refused in a TrollStore process), which covers the
+jailbreak-hiding hooks but not Swift-runtime-internal callers. When the
+file is absent, no hook library is embedded.
 
 Static symbol sources (at least one is required, both preferred):
 
@@ -70,13 +106,22 @@ Patch:
 ```sh
 python3 -m scripts.trollstore.cli patch \
     --ipa ./Input.ipa --output ./Output.ipa \
-    --libraries build/mobile --report ./patch-report.json
+    --libraries build/provided-libs --report ./patch-report.json
 ```
 
-Options: `--target-ios 16.6.1` (default), `--signer auto|codesign|ldid|none`,
+Options: `--target-ios 16.6.1` (default; the `MinimumOSVersion` written
+into the output), `--signer auto|codesign|ldid|none`,
 `--drop-unknown-extensions` (remove extensions whose point iOS 16 does not
 know; otherwise they are kept with a warning and installd may refuse the
-app), `--allow-skipped` (leave unrewritable Mach-O images as they are).
+app), `--allow-skipped` (leave unrewritable Mach-O images as they are),
+`--allow-unknown` (patch even without a catalog/.tbd symbol source),
+`--report PATH` (write the patch report JSON). Symbol-source options,
+accepted by `analyze`, `report` and `patch`: `--catalog PATH`
+(SDK16.tsv, default `build/sdk/SDK16.tsv`), `--tbds DIR` (iOS 16 `.tbd`
+directory, default `build/sdk131/ios16_tbds`), `--compat-lib PATH`
+(EncoreApps16.dylib for export detection; default: the one in
+`--libraries`), `--forced PATH` (forced.txt, default
+`shims/mobile/forced.txt`).
 
 Verify the output structurally:
 
@@ -120,9 +165,11 @@ does not duplicate the compat load command.
   imports are left pointing at the system library.
 - Widgets can exceed iOS 16's extension memory limit; the widget-memory
   raise needs the jailbreak package.
-- TrollStore installation and iOS 16.6.1 launch are NOT VERIFIED. If install
-  or launch fails, keep the patch report JSON and the device crash log
-  (dyld missing-symbol lines name the next shim to implement).
+- Install and launch are verified for PasteNow 2.47 on iPhone 12 Pro /
+  iOS 16.6.1 (see Status above); other apps and other iOS 16 versions are
+  not verified. If install or launch fails, keep the patch report JSON
+  and the device crash log (dyld missing-symbol lines name the next shim
+  to implement).
 
 ## Tests
 

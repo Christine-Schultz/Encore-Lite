@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / 'scripts'))
 
-from scripts.trollstore import analyzer, detector, embedder, macho_info, rewriter, validator  # noqa: E402
-from scripts.trollstore.ipa import IPAError, extract_ipa, pack_ipa  # noqa: E402
+from scripts.trollstore import analyzer, cli, detector, embedder, macho_info, rewriter, signer, validator  # noqa: E402
+from scripts.trollstore.ipa import IPAError, extract_ipa, find_app, pack_ipa  # noqa: E402
 import macho  # noqa: E402
 
 FOUNDATION = '/System/Library/Frameworks/Foundation.framework/Foundation'
@@ -308,6 +308,168 @@ class TrollStoreTest(unittest.TestCase):
                                catalog=str(self.catalog), tbds=str(self.tbds),
                                signer_name='none')
         self.assertIn('build_lite.py', str(ctx.exception))
+
+    def _zip_with_symlink(self, path, entries):
+        with zipfile.ZipFile(path, 'w') as z:
+            for name, data, is_link in entries:
+                info = zipfile.ZipInfo(name)
+                info.create_system = 3
+                info.external_attr = ((0o120777 if is_link else 0o100644) << 16)
+                z.writestr(info, data)
+
+    def test_zip_symlink_chain_escape_rejected(self):
+        # a -> . then b -> a/../../outside: lexically inside, really outside.
+        evil = self.dir / 'Chain.ipa'
+        self._zip_with_symlink(evil, [
+            ('Payload/a', '.', True),
+            ('Payload/b', 'a/../../outside.txt', True),
+            ('Payload/Test.app/Info.plist', b'x', False),
+        ])
+        with self.assertRaises(IPAError):
+            extract_ipa(str(evil), str(self.dir / 'out-chain'))
+        self.assertFalse((self.dir / 'outside.txt').exists())
+
+    def test_zip_duplicate_entry_rejected(self):
+        # A second entry with the symlink's name would write through it.
+        evil = self.dir / 'Dup.ipa'
+        self._zip_with_symlink(evil, [
+            ('Payload/link', 'Test.app', True),
+            ('Payload/link', 'pwned', False),
+        ])
+        with self.assertRaises(IPAError):
+            extract_ipa(str(evil), str(self.dir / 'out-dup'))
+
+    def test_symlinked_app_bundle_rejected(self):
+        extracted = self.dir / 'extracted'
+        (extracted / 'Real.app').mkdir(parents=True)
+        (extracted / 'Payload').mkdir()
+        os.symlink('../Real.app', extracted / 'Payload' / 'Test.app')
+        with self.assertRaises(IPAError):
+            find_app(str(extracted))
+
+    def test_validator_rejects_empty_shell_and_bad_minimum_os(self):
+        app = self.dir / 'Shell.app'
+        app.mkdir()
+        info = {'CFBundleIdentifier': 'com.example.shell',
+                'CFBundleExecutable': 'Shell', 'MinimumOSVersion': 'abc'}
+        (app / 'Info.plist').write_bytes(plistlib.dumps(info))
+        result = validator.verify_app(str(app))
+        self.assertFalse(result['ok'])
+        failed = {c['name'] for c in result['checks'] if not c['ok']}
+        self.assertIn('minimum-os', failed)
+        self.assertIn('main-executable', failed)
+        self.assertIn('analysis-problems', failed)
+
+    def test_detector_provided_library_and_watch_excluded(self):
+        def image(path, role, imports):
+            return {'path': path, 'role': role, 'libraries': [],
+                    'imports': [{'library': lib, 'name': name,
+                                 'leaf': lib.rsplit('/', 1)[-1], 'weak': False}
+                                for lib, name in imports]}
+        analysis = {'machos': [
+            image('Test', 'main-executable', [
+                ('/usr/lib/swift/libswiftObservation.dylib', '_obsFunc'),
+                ('/System/Library/Frameworks/ImagePlayground.framework/ImagePlayground',
+                 '_imageFunc'),
+                ('@loader_path/Frameworks/e/libswift_errno.dylib', '_errnoFunc'),
+            ]),
+            image('Watch/W.app/W', 'watch', [(FOUNDATION, '_watchOnlyFunc')]),
+        ]}
+        result = detector.detect(analysis, str(self.catalog), str(self.tbds),
+                                 str(self.compat))
+        self.assertEqual(result['summary']['provided_library'], 3)
+        self.assertEqual(result['summary']['missing_unimplemented'], 0)
+        self.assertEqual(result['summary']['total_unique_system_imports'], 3)
+
+    def test_malformed_macho_does_not_hang_or_crash(self):
+        data = bytearray(make_macho())
+        # Forged nsects on the __TEXT segment (first load command at 32,
+        # nsects at +64) must not turn header_room into an unbounded loop.
+        struct.pack_into('<I', data, 32 + 64, 0xFFFFFFFF)
+        described = macho_info.describe(bytes(data), 'Forged')
+        self.assertEqual(described['kind'], 'thin')
+        # A dylib command truncated to cmdsize=8 must not raise struct.error.
+        data = bytearray(make_macho())
+        off = 32
+        while off < len(data):
+            cmd, cmdsize = struct.unpack_from('<II', data, off)
+            if cmd == macho.LC_LOAD_DYLIB:
+                struct.pack_into('<I', data, off + 4, 8)
+                break
+            off += cmdsize
+        described = macho_info.describe(bytes(data), 'Truncated')
+        self.assertEqual(described['kind'], 'thin')
+
+    def test_move_libraries_refuses_forged_sizeofcmds(self):
+        data = bytearray(make_macho())
+        struct.pack_into('<I', data, 20, 0x100000)  # sizeofcmds beyond EOF
+        with self.assertRaises(ValueError):
+            macho_info.move_libraries(
+                bytes(data), {FOUNDATION: '@loader_path/Frameworks/e/Foundation'})
+
+    def test_header_room_sectionless_dylib_has_no_slack(self):
+        # No segments/sections/linkedit: room ends with the load commands,
+        # so a longer path cannot overwrite file data.
+        cmds = _dylib_cmd(macho.LC_LOAD_DYLIB, FOUNDATION)
+        header = struct.pack('<IIIIIIII', 0xFEEDFACF, 0x0100000C, 0, 6,
+                             1, len(cmds), 0, 0)
+        data = header + cmds + b'DATA' * 256
+        self.assertEqual(macho_info.header_room(data), 32 + len(cmds))
+        with self.assertRaises(ValueError):
+            macho_info.move_libraries(
+                data, {FOUNDATION: '@loader_path/' + 'x' * 128})
+
+    def test_empty_symbol_sources_do_not_satisfy_gate(self):
+        empty_catalog = self.dir / 'Empty.tsv'
+        empty_catalog.write_text('')
+        empty_tbds = self.dir / 'empty_tbds'
+        empty_tbds.mkdir()
+        (empty_tbds / 'Foundation.tbd').write_text('')
+        with self.assertRaises(rewriter.PatchError):
+            rewriter.patch_ipa(str(self.ipa), str(self.dir / 'Output.ipa'),
+                               libraries_dir=str(self.dir / 'libraries'),
+                               catalog=str(empty_catalog), tbds=str(empty_tbds),
+                               signer_name='none')
+
+    def test_signer_skips_bundle_without_executable(self):
+        app = self.dir / 'Sign.app'
+        appex = app / 'PlugIns' / 'Broken.appex'
+        appex.mkdir(parents=True)
+        info = {'CFBundleIdentifier': 'com.example.sign',
+                'CFBundleExecutable': 'Sign'}
+        (app / 'Info.plist').write_bytes(plistlib.dumps(info))
+        (app / 'Sign').write_bytes(make_macho())
+        (appex / 'Info.plist').write_bytes(plistlib.dumps(
+            {'CFBundleIdentifier': 'com.example.sign.broken'}))
+        signed = []
+        original_sign_file = signer.sign_file
+        original_run = signer.subprocess.run
+        signer.sign_file = lambda path, ents, name: signed.append(path)
+        signer.subprocess.run = lambda *a, **k: type(
+            'R', (), {'returncode': 0, 'stderr': ''})()
+        try:
+            result = signer.sign_app(str(app), 'codesign')
+        finally:
+            signer.sign_file = original_sign_file
+            signer.subprocess.run = original_run
+        self.assertNotIn(str(appex), signed)
+        self.assertIn('PlugIns/Broken.appex', result['bundles_skipped'])
+        self.assertIn(str(app), signed)
+
+    def test_cli_has_no_hook_entitlements_flag(self):
+        with self.assertRaises(SystemExit):
+            cli.main(['patch', '--ipa', 'x.ipa', '--output', 'y.ipa',
+                      '--hook-entitlements'])
+
+    def test_shell_scripts(self):
+        import subprocess
+        for name in ('build_gothook.sh', 'fetch_ios16_cache.sh', 'mac_collect.sh'):
+            path = ROOT / 'scripts' / 'trollstore' / name
+            self.assertTrue(os.access(path, os.X_OK), name)
+            subprocess.run(['sh', '-n', str(path)], check=True)
+        build = (ROOT / 'scripts' / 'trollstore' / 'build_gothook.sh').read_text()
+        self.assertIn('-syslibroot', build)
+        self.assertIn('-lSystem', build)
 
 
 if __name__ == '__main__':

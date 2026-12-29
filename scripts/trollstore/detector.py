@@ -87,6 +87,11 @@ def detect(analysis, catalog_path=None, tbds=None, compat_lib=None,
         'catalog_entries': len(catalog),
         'tbds': rewrite_app.IOS16_TBDS,
         'tbds_present': os.path.isdir(rewrite_app.IOS16_TBDS),
+        'tbds_files': sum(1 for name in os.listdir(rewrite_app.IOS16_TBDS)
+                          if name.endswith('.tbd')
+                          and os.path.getsize(os.path.join(
+                              rewrite_app.IOS16_TBDS, name)) > 0)
+                      if os.path.isdir(rewrite_app.IOS16_TBDS) else 0,
         'cache_images': len(cache_images),
         'compat_lib': compat_lib,
         'compat_exports': len(exports),
@@ -94,12 +99,15 @@ def detect(analysis, catalog_path=None, tbds=None, compat_lib=None,
         'forced': len(forced),
     }
 
-    categories = ('available_ios16', 'implemented_by_encore', 'overlay_only',
-                  'missing_unimplemented', 'unknown')
+    categories = ('available_ios16', 'implemented_by_encore', 'provided_library',
+                  'overlay_only', 'missing_unimplemented', 'unknown')
+    provided_basenames = {os.path.basename(p) for p in embedder.PROVIDED}
     found = {c: {} for c in categories}   # (leaf, name) -> record
     absent_frameworks = {}
 
     for image in analysis['machos']:
+        if image.get('role') == 'watch':
+            continue  # dropped by the patcher; keep it out of the statistics
         for lib in image.get('libraries', []):
             path = lib.get('path')
             if not path or lib.get('id'):
@@ -111,10 +119,19 @@ def detect(analysis, catalog_path=None, tbds=None, compat_lib=None,
                 absent_frameworks[path] = 'not in the iOS 16 shared cache image list'
         for entry in image.get('imports', []):
             path, name, leaf = entry['library'], entry['name'], entry['leaf']
-            if not path or not path.startswith(('/System/', '/usr/lib/')):
+            if not path:
                 continue
-            if path == embedder.COMPAT or '/Frameworks/e/' in path:
-                category = 'implemented_by_encore'
+            # Imports from a provided library (canonical install name, or the
+            # embedded Frameworks/e spelling when re-analyzing our own output)
+            # are supplied by that library, not missing on iOS 16.
+            if path in embedder.PROVIDED or \
+                    (os.path.basename(path) in provided_basenames and
+                     ('/Frameworks/e/' in path or path.startswith('@rpath/e/'))):
+                category = ('implemented_by_encore' if path == embedder.COMPAT
+                            or os.path.basename(path) == 'EncoreApps16.dylib'
+                            else 'provided_library')
+            elif not path.startswith(('/System/', '/usr/lib/')):
+                continue
             elif name in forced and name in exports:
                 category = 'implemented_by_encore'
             else:
@@ -161,7 +178,7 @@ def detect(analysis, catalog_path=None, tbds=None, compat_lib=None,
         result['summary'][category + '_weak_only'] = sum(1 for r in records if r['weak'])
     result['summary']['total_unique_system_imports'] = sum(
         result['summary'][c] for c in categories)
-    if not sources['tbds_present'] and not catalog:
+    if not sources['tbds_files'] and not catalog:
         result['warning'] = ('no iOS 16 .tbd directory and no SDK16 catalog: '
                              'most symbols can only be classified as unknown')
     return result
