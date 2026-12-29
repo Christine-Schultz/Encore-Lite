@@ -550,6 +550,11 @@ static bool eligible(const char *name, bool relinked) {
                                           "Swift", "Observation", "StoreKit"};
     const char *p = name + 3;
     if (relinked) return true;                  // Apple frameworks relinked from iOS 27 (EncoreModern)
+#ifdef ENCORE_IOS15
+    // iOS 15 lacks whole frameworks (AppIntents, Charts, ActivityKit): tweak/patcher/rewrite.cpp
+    // makes stand-ins for the functions of any module there.
+    return true;
+#endif
     if (*p == 's' || *p == 'S') return true;  // standard library
     char *end;
     unsigned long length = strtoul(p, &end, 10);

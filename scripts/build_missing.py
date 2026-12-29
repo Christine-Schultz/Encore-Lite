@@ -249,6 +249,12 @@ def compile_objects(work, modern=False, ios15=False):
             swiftui_sources += ['Ios16', 'Ios15ToolbarBridge', 'Ios15OverlayPreference', 'Ios15GeometryAction', 'Ios15Presentation']
         sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in swiftui_sources], 'swiftui.o', 'SwiftUI')
         if ios15:
+            # What SwiftUI itself got with iOS 16, in a module of its own: layouts, navigation, sheets, text.
+            older15 = ROOT / 'shims/older15/swiftui'
+            module('EncoreSwiftUI15', older15 / 'stub/SwiftUI15.swift', 'SwiftUI')
+            sw('EncoreSwiftUI16', sorted(older15.glob('*.swift')), 'swiftui16.o', 'SwiftUI', extra=checks_off + ['-suppress-warnings'])
+            c(older15 / 'LayoutEngine.c', cdesk, False)
+        if ios15:
             # _ConditionalContent's iOS 16 ToolbarContent conformance is absent on iOS 15. Compile a stand-in with the
             # same frozen layout, rename its conformance descriptor to SwiftUI's name (with a pointer to SwiftUI's
             # generic type descriptor), and keep the rest of the stand-in under this module's own symbols.
@@ -283,7 +289,7 @@ def compile_objects(work, modern=False, ios15=False):
                 target_platform(work / 'ios16-conditional.o')
             objects.append(work / 'ios16-conditional.o')
             pending.append(compilers.submit(conditional_conformance))
-        if not ios15:
+        if not modern:
             # iOS 26, most of it written for iOS 17 first: glass, corners, and the analysis of speech.
             compat = ROOT / 'tweak/ios17/compat'
             sw('EncoreGlass', [compat / 'Glass17.swift', 'swiftui/Corners26.swift'], 'glass.o', 'SwiftUI', extra=checks_off + noauto + ['-suppress-warnings'])
@@ -337,15 +343,9 @@ def compile_objects(work, modern=False, ios15=False):
                        ROOT / 'shims/older15/runtime/Clock16.swift', '-o', 'Duration.o'])
             objects.append(work / 'Duration.o')
             pending.append(compilers.submit(duration))
-            def string_processing():
-                run(['-Onone' if a == '-O' else a for a in swift] + desk + checks_off
-                    + ['-suppress-warnings', '-D', 'ENCORE_IOS15', '-module-name', 'EncoreStringProcessing',
-                       '-Xfrontend', '-module-abi-name', '-Xfrontend', '_StringProcessing',
-                       '-Xfrontend', '-disable-implicit-string-processing-module-import',
-                       '-Xfrontend', '-disable-autolink-frameworks',
-                       '-emit-object', ROOT / 'shims/older15/runtime/StringProcessing16.swift', '-o', 'StringProcessing.o'])
-            objects.append(work / 'StringProcessing.o')
-            pending.append(compilers.submit(string_processing))
+            # Regular expressions, and the recognition of characters and words: Apple's own sources.
+            import ios15_swift
+            objects += ios15_swift.objects()
         sw('EncoreStoreKitMore', ['storeui/StoreKitMore.swift'], 'storekit-more.o', 'StoreKit', extra=checks_off + overlay_off)
         c('swiftui/Symbols.s', clang + desk, False, name='swiftui-symbols.o')
         c('swiftui/Styles.s', clang + desk, False, name='swiftui-styles.o')

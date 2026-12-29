@@ -101,3 +101,33 @@ extension URL {
         self = _encoreAppendingComponents(components, directoryHint: directoryHint)
     }
 }
+
+// The app's folders.
+extension URL {
+    private static func folder(_ place: FileManager.SearchPathDirectory) -> URL {
+        FileManager.default.urls(for: place, in: .userDomainMask).first ?? URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true)
+    }
+    public static var documentsDirectory: URL { folder(.documentDirectory) }
+    public static var applicationSupportDirectory: URL { folder(.applicationSupportDirectory) }
+    public static var cachesDirectory: URL { folder(.cachesDirectory) }
+    public static var libraryDirectory: URL { folder(.libraryDirectory) }
+    public static var downloadsDirectory: URL { folder(.downloadsDirectory) }
+    public static var desktopDirectory: URL { folder(.desktopDirectory) }
+    public static var picturesDirectory: URL { folder(.picturesDirectory) }
+    public static var musicDirectory: URL { folder(.musicDirectory) }
+    public static var moviesDirectory: URL { folder(.moviesDirectory) }
+    public static var sharedPublicDirectory: URL { folder(.sharedPublicDirectory) }
+    public static var userDirectory: URL { folder(.userDirectory) }
+    public static var applicationDirectory: URL { folder(.applicationDirectory) }
+    public static var trashDirectory: URL { folder(.trashDirectory) }
+    public static var temporaryDirectory: URL { FileManager.default.temporaryDirectory }
+    public static var homeDirectory: URL { URL(fileURLWithPath: NSHomeDirectory(), isDirectory: true) }
+    public static func currentDirectory() -> URL { URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true) }
+}
+
+extension URLComponents {
+    public var encodedHost: String? {
+        get { percentEncodedHost }
+        set { percentEncodedHost = newValue }
+    }
+}

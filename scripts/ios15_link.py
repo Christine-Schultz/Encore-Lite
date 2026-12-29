@@ -2,6 +2,7 @@
 import subprocess
 from pathlib import Path
 
+from apple_platform import sdk_version
 from ios15_foundation import read_symbols
 
 LIBRARIES = (
@@ -56,7 +57,7 @@ def link(work, output, objects, tbds, compat, libraries=LIBRARIES):
             f"install-name: '/usr/lib/swift/lib{module}.dylib'\nexports:\n  - targets: [ arm64-maccatalyst ]\n"
             "    symbols: [ '%s' ]\n...\n" % symbol)
         weak += ['-weak_library', str(stub)]
-    version = subprocess.check_output(['xcrun', '--show-sdk-version'], text=True).strip()
+    version = sdk_version()
     subprocess.run([
         'xcrun', 'ld', '-dylib', '-arch', 'arm64', '-platform_version', 'macCatalyst', '16.0', version,
         '-install_name', '@loader_path/' + output.name, '-headerpad_max_install_names', '-ignore_auto_link',

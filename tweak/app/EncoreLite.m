@@ -939,8 +939,11 @@ static NSComparisonResult compareVersions(NSString *one, NSString *two) {
     SEL reload = NSSelectorFromString(@"reloadFromServerWithCompletionBlock:"), get = NSSelectorFromString(@"getUpdatesWithCompletionBlock:");
     _loading = YES; _error = nil; [self changed];
     if (![store respondsToSelector:reload] || ![store respondsToSelector:get]) { [self end:run apps:nil error:EL(@"newer.missing")]; return; }
-    ((void (*)(id, SEL, id))objc_msgSend)(store, reload, ^(id first, id second) {
-        ((void (*)(id, SEL, id))objc_msgSend)(store, get, ^(NSArray *updates, NSError *error) {
+    ((void (*)(id, SEL, id))objc_msgSend)(store, reload, ^(const void *first, const void *second) {
+        // iOS 15 hands over the updates alone: there is no error then, but whatever was in its place. Do not touch it.
+        ((void (*)(id, SEL, id))objc_msgSend)(store, get, ^(NSArray *updates, const void *second) {
+            NSError *error = nil;
+            if (!updates && second) if (@available(iOS 16, *)) error = (__bridge NSError *)second;
             if ([updates isKindOfClass:NSArray.class]) [self lookUp:updates run:run];
             else [self end:run apps:nil error:error.localizedDescription ?: EL(@"newer.silent")];
         });

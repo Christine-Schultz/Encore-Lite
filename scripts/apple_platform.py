@@ -1,6 +1,9 @@
 """SDK platform support shared by the local builders for their own outputs."""
+import json
 import re
 import struct
+import subprocess
+from pathlib import Path
 
 
 def target_platform(path, device=False, *, preserve_minimum=False, minimum=None):
@@ -31,3 +34,9 @@ def target_platform(path, device=False, *, preserve_minimum=False, minimum=None)
                 data[start:end] = (new.encode() + b'\0').ljust(end - start, b'\0')
         offset += size
     path.write_bytes(data)
+
+
+def sdk_version():
+    """The version of the Mac SDK. Read from it: with Xcode selected, xcrun --show-sdk-version does not know that of the command line tools."""
+    sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
+    return json.loads((Path(sdk) / 'SDKSettings.json').read_text())['Version']

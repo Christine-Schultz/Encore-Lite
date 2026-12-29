@@ -110,3 +110,61 @@ extension ContinuousClock.Instant: InstantProtocol {
   public static func -= (lhs: inout ContinuousClock.Instant, rhs: Duration) { lhs = lhs.advanced(by: .zero - rhs) }
   public static func - (lhs: ContinuousClock.Instant, rhs: ContinuousClock.Instant) -> Duration { rhs.duration(to: lhs) }
 }
+
+// Measures time while the device is awake. Declarations: stdlib/public/Concurrency/SuspendingClock.swift.
+public struct SuspendingClock: Sendable {
+  public struct Instant: Sendable {
+    internal var _value: Duration
+    internal init(_value: Duration) { self._value = _value }
+  }
+  public init() {}
+}
+
+extension SuspendingClock.Instant: Codable {}
+
+extension Clock where Self == SuspendingClock {
+  public static var suspending: SuspendingClock { SuspendingClock() }
+}
+
+extension SuspendingClock: Clock {
+  public var now: SuspendingClock.Instant { SuspendingClock.now }
+  public static var now: SuspendingClock.Instant {
+    var ts = timespec()
+    clock_gettime(CLOCK_UPTIME_RAW, &ts)
+    return Instant(_value: Duration(_seconds: Int64(ts.tv_sec), nanoseconds: Int64(ts.tv_nsec)))
+  }
+  public var minimumResolution: Duration {
+    var ts = timespec()
+    clock_getres(CLOCK_UPTIME_RAW, &ts)
+    return Duration(_seconds: Int64(ts.tv_sec), nanoseconds: Int64(ts.tv_nsec))
+  }
+  public func sleep(until deadline: Instant, tolerance: Duration? = nil) async throws {
+    let left = deadline._value - SuspendingClock.now._value
+    guard left > .zero else { return try Task<Never, Never>.checkCancellation() }
+    try await ContinuousClock().sleep(until: ContinuousClock.now.advanced(by: left), tolerance: tolerance)
+  }
+}
+
+extension SuspendingClock {
+  public var systemEpoch: Instant { unsafeBitCast(Duration.seconds(0), to: Instant.self) }
+}
+
+extension SuspendingClock.Instant: InstantProtocol {
+  public static var now: SuspendingClock.Instant { SuspendingClock.now }
+  public func advanced(by duration: Duration) -> SuspendingClock.Instant { SuspendingClock.Instant(_value: _value + duration) }
+  public func duration(to other: SuspendingClock.Instant) -> Duration { other._value - _value }
+  public func hash(into hasher: inout Hasher) { hasher.combine(_value) }
+  public static func == (lhs: SuspendingClock.Instant, rhs: SuspendingClock.Instant) -> Bool { lhs._value == rhs._value }
+  public static func < (lhs: SuspendingClock.Instant, rhs: SuspendingClock.Instant) -> Bool { lhs._value < rhs._value }
+  public static func + (lhs: SuspendingClock.Instant, rhs: Duration) -> SuspendingClock.Instant { lhs.advanced(by: rhs) }
+  public static func += (lhs: inout SuspendingClock.Instant, rhs: Duration) { lhs = lhs.advanced(by: rhs) }
+  public static func - (lhs: SuspendingClock.Instant, rhs: Duration) -> SuspendingClock.Instant { lhs.advanced(by: .zero - rhs) }
+  public static func -= (lhs: inout SuspendingClock.Instant, rhs: Duration) { lhs = lhs.advanced(by: .zero - rhs) }
+  public static func - (lhs: SuspendingClock.Instant, rhs: SuspendingClock.Instant) -> Duration { rhs.duration(to: lhs) }
+}
+
+extension Task where Success == Never, Failure == Never {
+  public static func sleep<C: Clock>(until deadline: C.Instant, tolerance: C.Instant.Duration? = nil, clock: C) async throws {
+    try await clock.sleep(until: deadline, tolerance: tolerance)
+  }
+}

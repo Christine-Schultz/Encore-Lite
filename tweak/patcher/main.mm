@@ -397,7 +397,7 @@ static NSString *adapterOf(const RewriteSettings &s) {
     }
     for (auto &l : s.reexportedLibraries) add(l);
     if (!s.runtimeHooks.empty()) add(s.runtimeHooks);
-    if (s.preferHostProviders) add("prefer-host");
+    if (s.preferHostProviders) add("prefer-host 2");
     unsigned char h[32]; CC_SHA256_Final(h, &c);
     NSMutableString *hex = [NSMutableString string]; for (unsigned char b : h) [hex appendFormat:@"%02x", b]; return hex;
 }

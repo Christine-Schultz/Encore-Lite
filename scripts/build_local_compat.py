@@ -103,6 +103,13 @@ def compile_foundation(work, sdk, flags, desktop, run, ios15=False):
     return [work / 'foundation-unique.o', work / 'foundation-names.o', work / 'tipkit.o']
 
 
+def foundation_since_ios15():
+    def names(folder):
+        return {n for leaf in ('Foundation.tbd', 'libswiftFoundation.dylib.tbd') for n in re.findall(r'_\$s[\w$]+', (folder / leaf).read_text())}
+    ios15 = Path(os.environ.get('ENCORE_IOS15_TBDS', str(ROOT / 'build/ios15/19G71/tbds')))
+    return names(ROOT / 'build/sdk131/ios16_tbds') - names(ios15)
+
+
 def compile_foundation_ios15(work, sdk, flags, desktop, run):
     sys.path.insert(0, str(ROOT / 'scripts/modern/foundation'))
     import build_foundation_seam as seam
@@ -110,9 +117,8 @@ def compile_foundation_ios15(work, sdk, flags, desktop, run):
     upstream = sorted(seam.generate_upstream(ios15=True).glob('*.swift'))
     older = sorted((SHIMS / 'older15/foundation').glob('*.swift'))
     ab_source = SHIMS / 'older15/foundation/AttributeRunBoundaries16.swift'
-    duration_source = SHIMS / 'older15/foundation/DurationFormat16.swift'
     options_source = SHIMS / 'older15/foundation/LocalizationOptions16.swift'
-    separately = {ab_source, duration_source, options_source}
+    separately = {ab_source, options_source}
     run(seam.swift_flags(Path(sdk)) + ['-D', 'ENCORE_IOS15', '-emit-object',
                                       *sorted(seam.SEAM_SOURCES.glob('*.swift')),
                                       *(p for p in older if p not in separately), *upstream, '-o', port])
@@ -120,17 +126,20 @@ def compile_foundation_ios15(work, sdk, flags, desktop, run):
     ab = work / 'foundation-ab.o'
     run(seam.swift_flags(Path(sdk)) + ['-D', 'ENCORE_IOS15', '-emit-object', ab_source, '-o', ab])
     target_platform(ab)
-    duration = work / 'foundation-duration.o'
-    run(seam.swift_flags(Path(sdk)) + ['-D', 'ENCORE_IOS15', '-emit-object', duration_source, '-o', duration])
+    import ios15_foundation16
+    duration = work / 'foundation16.o'
+    duration.write_bytes(ios15_foundation16.objects()[0].read_bytes())
     target_platform(duration)
     options = work / 'foundation-localization.o'
     run(seam.swift_flags(Path(sdk)) + ['-D', 'ENCORE_IOS15', '-emit-object', options_source, '-o', options])
     target_platform(options)
-    wanted = (SHIMS / 'mobile/foundation.txt').read_text().split()
-    text, aliased, _ = seam.make_aliases(port, wanted)
-    ab_text, _, _ = seam.make_aliases(ab, wanted)
-    duration_text, _, _ = seam.make_aliases(duration, wanted)
-    options_text, _, _ = seam.make_aliases(options, wanted)
+    # Also everything that Foundation got with iOS 16, for what is defined here.
+    wanted = sorted(set((SHIMS / 'mobile/foundation.txt').read_text().split()) | foundation_since_ios15())
+    here = {n for o in (port, ab, duration, options) for n in seam.nm_defined(o)}
+    text, aliased, _ = seam.make_aliases(port, [n for n in wanted if n not in here])
+    ab_text, _, _ = seam.make_aliases(ab, [n for n in wanted if n not in here])
+    duration_text, _, _ = seam.make_aliases(duration, [n for n in wanted if n not in here])
+    options_text, _, _ = seam.make_aliases(options, [n for n in wanted if n not in here])
     (work / 'foundation-names.s').write_text(text + ab_text + duration_text + options_text)
     run(['clang', *desktop, '-c', 'foundation-names.s', '-o', 'foundation-names.o'])
     defined = (set(seam.nm_defined(port)) | set(seam.nm_defined(ab))

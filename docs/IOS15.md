@@ -69,8 +69,8 @@ python3 scripts/build_observation.py --ios15                 companion libraries
 python3 scripts/build_synchronization.py --ios15               image_playground, contact_provider, and the swift-darwin /
 python3 scripts/build_image_playground.py --ios15              swift-signal build.sh scripts)
 python3 scripts/build_contact_provider.py --ios15
-bash shims/swift-darwin/build.sh --ios15
-bash shims/swift-signal/build.sh --ios15
+bash shims/swift-darwin/build.sh build/ios15/19G71/tbds 15.0 build/ios15/19G71/swift-darwin
+bash shims/swift-signal/build.sh build/ios15/19G71/tbds 15.0 build/ios15/19G71/swift-signal
 python3 scripts/check_lite_ios15.py                          verify min OS 15.6 and zero missing mandatory imports
 bash scripts/build_decrypt_helper.sh --ios15                 build build/ios15/19G71/decrypt/ipadecrypt-helper-arm64
 ```

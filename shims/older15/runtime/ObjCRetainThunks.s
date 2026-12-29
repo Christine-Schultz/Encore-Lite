@@ -210,3 +210,58 @@ _objc_release_x28:
 .globl _objc_claimAutoreleasedReturnValue
 _objc_claimAutoreleasedReturnValue:
     b _objc_retainAutoreleasedReturnValue
+
+.globl _objc_release_x0
+_objc_release_x0:
+    mov x0, x0
+    b _objc_release
+
+.globl _objc_release_x11
+_objc_release_x11:
+    mov x0, x11
+    b _objc_release
+
+.globl _objc_release_x12
+_objc_release_x12:
+    mov x0, x12
+    b _objc_release
+
+.globl _objc_release_x13
+_objc_release_x13:
+    mov x0, x13
+    b _objc_release
+
+.globl _objc_release_x14
+_objc_release_x14:
+    mov x0, x14
+    b _objc_release
+
+.globl _objc_release_x15
+_objc_release_x15:
+    mov x0, x15
+    b _objc_release
+
+.globl _objc_retain_x0
+_objc_retain_x0:
+    mov x0, x0
+    b _objc_retain
+
+.globl _objc_retain_x12
+_objc_retain_x12:
+    mov x0, x12
+    b _objc_retain
+
+.globl _objc_retain_x13
+_objc_retain_x13:
+    mov x0, x13
+    b _objc_retain
+
+.globl _objc_retain_x14
+_objc_retain_x14:
+    mov x0, x14
+    b _objc_retain
+
+.globl _objc_retain_x15
+_objc_retain_x15:
+    mov x0, x15
+    b _objc_retain

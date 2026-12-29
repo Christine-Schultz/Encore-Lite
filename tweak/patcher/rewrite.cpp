@@ -555,6 +555,16 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_$") == std::string::npos) names.insert(name);
     };
     auto overlayOrdinal = [&](const std::string &path) { return reexportOverlays.count(overlayLeaf(path)) ? compat : ordinalOf.at(path); };
+    // Async function pointer / its async function, missing on iOS 16: NULL is fatal (the caller reads the
+    // pointer's context size at offset 4 and tail-calls it), so point them at a generic nil-returning stub.
+    auto asyncStandIn = [&](Import &e) {
+        const bool pointer = ends(e.name, "Tu"); const std::string rep = pointer ? "_encore_async_fp_stub" : "_encore_async_stub";
+        if ((!pointer && !tuBases.count(e.name)) || !inExports(rep) || e.name.size() < rep.size()) return false;
+        memset(data.data() + e.nameOffset, 0, e.name.size());
+        memcpy(data.data() + e.nameOffset, rep.data(), rep.size());
+        e.name = rep; setOrdinal(data, e, compat); report.redirected++;
+        return true;
+    };
     for (auto &e : info.entries) {
         if (!eligible(e)) continue;
         const std::string leaf = encore_library_leaf(e.library); const std::string &n = e.name;
@@ -569,6 +579,8 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             }
             if (e.library != S.compatPath && isSystem(e.library) && inExports(n) && !sys.has(e.library, n)) { setOrdinal(data, e, compat); report.redirected++; }
             else if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; }
+            // An app for iOS 16 or later calls what was new there without asking, also what it links weakly for its extensions' sake.
+            else if (S.preferHostProviders && e.format != 4 && missingHere(e, leaf, overlay)) { if (!asyncStandIn(e)) note(report.missingNames, n); }
             continue;
         }
         if (e.library == S.compatPath && !inExports(n) && !reexported(n)) {     // from an older compat library
@@ -587,20 +599,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (overlay) { setOrdinal(data, e, overlayOrdinal("/usr/lib/swift/libswift" + leaf + ".dylib")); report.redirected++; continue; }
         if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; continue; }
         if (e.format == 4) continue;                         // nobody has it: its name cannot be changed here
-        // Async function pointer / its async function, missing on iOS 16: NULL is fatal (the caller reads the
-        // pointer's context size at offset 4 and tail-calls it), so point them at a generic nil-returning stub.
-        if (ends(n, "Tu") && inExports("_encore_async_fp_stub") && n.size() >= 21) {
-            const std::string rep = "_encore_async_fp_stub";
-            memset(data.data() + e.nameOffset, 0, e.name.size());
-            memcpy(data.data() + e.nameOffset, rep.data(), rep.size());
-            e.name = rep; setOrdinal(data, e, compat); report.redirected++; continue;
-        }
-        if (tuBases.count(n) && inExports("_encore_async_stub") && n.size() >= 18) {
-            const std::string rep = "_encore_async_stub";
-            memset(data.data() + e.nameOffset, 0, e.name.size());
-            memcpy(data.data() + e.nameOffset, rep.data(), rep.size());
-            e.name = rep; setOrdinal(data, e, compat); report.redirected++; continue;
-        }
+        if (asyncStandIn(e)) continue;
         setWeak(data, e, true); report.weakened++;           // nothing provides it: NULL instead of stopping dyld
         note(report.missingNames, n);
     }
@@ -624,7 +623,9 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         for (uint32_t i = 0; i < now.entries.size(); i++) {
             auto &e = now.entries[i];
             if (!e.weak || e.ordinal == compat || e.ordinal < 1 || e.ordinal > now.libraries.size() || !isSystem(e.library)) continue;
-            if (!plainFunction(e.name) || !kStandInModules.count(mangledModule(e.name)) || inExports(e.name)) continue;
+            if (!plainFunction(e.name) || inExports(e.name)) continue;
+            // iOS 15 lacks whole frameworks that apps tell things at launch (AppIntents, Charts, ActivityKit): there, in all of them.
+            if (S.preferHostProviders ? !starts(e.name, "_$s") : !kStandInModules.count(mangledModule(e.name))) continue;
             const auto leaf = encore_library_leaf(e.library);
             bool absent = sys.listed(e.library) ? !sys.has(e.library, e.name) :
                           known(found.missing, leaf, e.name) || unavailable(e.library, leaf, found, sys);

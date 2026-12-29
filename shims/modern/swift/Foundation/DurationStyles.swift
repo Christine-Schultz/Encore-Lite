@@ -10,6 +10,9 @@
 // of 1000 and more).
 import Foundation
 
+// iOS 15 has no duration styles of its own: there the whole of Apple's come from scripts/ios15_foundation16.py.
+#if !ENCORE_IOS15
+
 // MARK: Reflection helpers
 
 private func _encoreChildren(_ value: Any) -> [Mirror.Child] { Array(Mirror(reflecting: value).children) }
@@ -454,3 +457,4 @@ extension Duration.TimeFormatStyle.Attributed : DiscreteFormatStyle {
     public func discreteInput(before input: Duration) -> Duration? { _encoreInnerStyle.discreteInput(before: input) }
     public func discreteInput(after input: Duration) -> Duration? { _encoreInnerStyle.discreteInput(after: input) }
 }
+#endif

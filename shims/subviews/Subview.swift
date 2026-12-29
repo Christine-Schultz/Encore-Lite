@@ -507,15 +507,16 @@ private struct EncoreGeometryChangeKey<Value: Equatable>: PreferenceKey {
 struct EncoreGeometryChange<Value: Equatable>: ViewModifier {
     let transform: (GeometryProxy) -> Value
     let action: (Value) -> Void
-    @SwiftUI.State private var seen: Value? = nil
+    private var seen = SwiftUI.State<Value?>(initialValue: nil)     // not @State: the SDK of iOS 27 has it as a macro
+    init(transform: @escaping (GeometryProxy) -> Value, action: @escaping (Value) -> Void) { self.transform = transform; self.action = action }
     func body(content: Content) -> some View {
         content.background(
             GeometryReader { proxy in
                 Color.clear.preference(key: EncoreGeometryChangeKey<Value>.self, value: transform(proxy))
             }
         ).onPreferenceChange(EncoreGeometryChangeKey<Value>.self) { value in
-            guard let value, value != seen else { return }
-            seen = value
+            guard let value, value != seen.wrappedValue else { return }
+            seen.wrappedValue = value
             action(value)
         }
     }

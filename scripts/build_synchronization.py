@@ -8,7 +8,7 @@ import subprocess
 import sys
 import tempfile
 
-from apple_platform import target_platform
+from apple_platform import sdk_version, target_platform
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -81,7 +81,7 @@ def build(work):
         system = catalyst_tbd(tbds / 'libSystem.B.dylib.tbd', 'libSystem.B.dylib.tbd')
         core = catalyst_tbd(tbds / 'libswiftCore.dylib.tbd', 'libswiftCore.dylib.tbd')
         run('xcrun', 'ld', '-dylib', '-arch', 'arm64', '-platform_version', 'macCatalyst', '16.0',
-            read('xcrun', '--show-sdk-version'), '-install_name', CATALYST, '-ignore_auto_link', '-o', lib,
+            sdk_version(), '-install_name', CATALYST, '-ignore_auto_link', '-o', lib,
             work / 'lib.o', system, core, '-weak_library', darwin, stub)
     else:
         run(*lib_flags, '-emit-library', work / 'lib.o', '-Xlinker', '-install_name',

@@ -1,211 +1,7 @@
 // iOS 16 SwiftUI APIs needed by apps built for iOS 16 on iOS 15.6.
-// Compiled only into EncoreSwiftUIMissing for iOS 15 (module ABI SwiftUI).
+// Compiled only into EncoreSwiftUIMissing for iOS 15 (module ABI SwiftUI). Navigation, layout, text and sheets: shims/older15/swiftui.
 import SwiftUI
 import UIKit
-
-// MARK: - Navigation
-
-@available(iOS 16.0, *)
-public struct NavigationPath: Equatable {
-    struct Element {
-        let value: Any
-        let hashable: AnyHashable
-    }
-    var elements: [Element] = []
-
-    public init() {}
-    public init<S: Sequence>(_ elements: S) where S.Element: Hashable {
-        for element in elements { append(element) }
-    }
-    public var count: Int { elements.count }
-    public var isEmpty: Bool { elements.isEmpty }
-    public mutating func append<V: Hashable>(_ value: V) {
-        elements.append(Element(value: value, hashable: AnyHashable(value)))
-    }
-    public mutating func removeLast(_ k: Int = 1) {
-        guard k > 0 else { return }
-        elements.removeLast(min(k, elements.count))
-    }
-    public static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.elements.map(\.hashable) == rhs.elements.map(\.hashable)
-    }
-}
-
-final class EncoreNavigationRegistry {
-    private var builders: [ObjectIdentifier: (Any) -> AnyView] = [:]
-
-    func register<D: Hashable, C: View>(_ type: D.Type, destination: @escaping (D) -> C) {
-        builders[ObjectIdentifier(type)] = { value in AnyView(destination(value as! D)) }
-    }
-
-    func destination(for value: Any) -> AnyView? {
-        builders[ObjectIdentifier(type(of: value))]?(value)
-    }
-}
-
-nonisolated(unsafe) private var encoreNavigationBuildStack: [EncoreNavigationRegistry] = []
-
-private struct EncoreNavigationStackHost<Root: View>: View {
-    let root: Root
-    let registry: EncoreNavigationRegistry
-    let pathCount: () -> Int
-    let pathElement: (Int) -> Any?
-    let pathPop: (Int) -> Void
-    let depth: Int
-
-    private var activeBinding: Binding<Bool> {
-        Binding(get: { pathCount() > depth }, set: { active in
-            if !active { pathPop(depth) }
-        })
-    }
-
-    private var linkView: some View {
-        NavigationLink(destination: AnyView(EncoreNavigationStackHost(root: root, registry: registry, pathCount: pathCount,
-                                                                      pathElement: pathElement, pathPop: pathPop, depth: depth + 1)),
-                       isActive: activeBinding) {
-            EmptyView()
-        }
-    }
-
-    var body: some View {
-        Group {
-            if depth == 0 {
-                root.background(linkView)
-            } else if let element = pathElement(depth - 1), let destination = registry.destination(for: element) {
-                destination.background(linkView)
-            } else {
-                EmptyView().background(linkView)
-            }
-        }
-    }
-}
-
-@available(iOS 16.0, *)
-@MainActor @preconcurrency public struct NavigationStack<Data, Root>: View where Root: View {
-    let root: Root
-    let pathCount: () -> Int
-    let pathElement: (Int) -> Any?
-    let pathPop: (Int) -> Void
-    let registry: EncoreNavigationRegistry
-
-    private init(root: () -> Root, pathCount: @escaping () -> Int, pathElement: @escaping (Int) -> Any?, pathPop: @escaping (Int) -> Void) {
-        let registry = EncoreNavigationRegistry()
-        self.registry = registry
-        encoreNavigationBuildStack.append(registry)
-        defer { encoreNavigationBuildStack.removeLast() }
-        self.root = root()
-        self.pathCount = pathCount
-        self.pathElement = pathElement
-        self.pathPop = pathPop
-    }
-
-    @MainActor public init(@ViewBuilder root: () -> Root) where Data == NavigationPath {
-        self.init(root: root, pathCount: { 0 }, pathElement: { _ in nil }, pathPop: { _ in })
-    }
-
-    @MainActor public init(path: Binding<NavigationPath>, @ViewBuilder root: () -> Root) where Data == NavigationPath {
-        self.init(root: root,
-                  pathCount: { path.wrappedValue.count },
-                  pathElement: { index in
-                      let values = path.wrappedValue.elements
-                      guard index >= 0 && index < values.count else { return nil }
-                      return values[index].value
-                  },
-                  pathPop: { remaining in
-                      var copy = path.wrappedValue
-                      while copy.count > remaining { copy.removeLast() }
-                      path.wrappedValue = copy
-                  })
-    }
-
-    @MainActor public init(path: Binding<Data>, @ViewBuilder root: () -> Root) where Data: MutableCollection, Data: RandomAccessCollection, Data: RangeReplaceableCollection, Data.Element: Hashable {
-        self.init(root: root,
-                  pathCount: { path.wrappedValue.count },
-                  pathElement: { index in
-                      let values = path.wrappedValue
-                      guard index >= 0 && index < values.count else { return nil }
-                      let position = values.index(values.startIndex, offsetBy: index)
-                      return values[position]
-                  },
-                  pathPop: { remaining in
-                      var values = path.wrappedValue
-                      guard values.count > remaining else { return }
-                      for _ in remaining..<values.count { values.removeLast() }
-                      path.wrappedValue = values
-                  })
-    }
-
-    public var body: some View {
-        NavigationView {
-            EncoreNavigationStackHost(root: root, registry: registry, pathCount: pathCount, pathElement: pathElement,
-                                      pathPop: pathPop, depth: 0)
-        }
-        .navigationViewStyle(StackNavigationViewStyle())
-    }
-}
-
-@available(iOS 16.0, *)
-@MainActor @preconcurrency public struct NavigationSplitView<Sidebar, Content, Detail>: View where Sidebar: View, Content: View, Detail: View {
-    let sidebar: Sidebar
-    let detail: Detail
-
-    public init(@ViewBuilder sidebar: () -> Sidebar, @ViewBuilder detail: () -> Detail) where Content == EmptyView {
-        self.sidebar = sidebar()
-        self.detail = detail()
-    }
-
-    public var body: some View {
-        NavigationView { sidebar }
-    }
-}
-
-// MARK: - LabeledContent
-
-@available(iOS 16.0, *)
-public struct LabeledContent<Label, Content> {
-    let label: Label
-    let content: Content
-
-    init(label: Label, content: Content) {
-        self.label = label
-        self.content = content
-    }
-}
-
-@available(iOS 16.0, *)
-extension LabeledContent: View where Label: View, Content: View {
-    @MainActor @preconcurrency public var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            label
-            Spacer(minLength: 8)
-            content
-        }
-    }
-
-    nonisolated public init(@ViewBuilder content: () -> Content, @ViewBuilder label: () -> Label) {
-        self.init(label: label(), content: content())
-    }
-}
-
-@available(iOS 16.0, *)
-extension LabeledContent where Label == Text, Content: View {
-    public init(_ titleKey: LocalizedStringKey, @ViewBuilder content: () -> Content) {
-        self.init(label: Text(titleKey), content: content())
-    }
-    @_disfavoredOverload public init<S: StringProtocol>(_ title: S, @ViewBuilder content: () -> Content) {
-        self.init(label: Text(title), content: content())
-    }
-}
-
-@available(iOS 16.0, *)
-extension LabeledContent where Label == Text, Content == Text {
-    public init<S: StringProtocol>(_ titleKey: LocalizedStringKey, value: S) {
-        self.init(label: Text(titleKey), content: Text(value))
-    }
-    @_disfavoredOverload public init<S1: StringProtocol, S2: StringProtocol>(_ title: S1, value: S2) {
-        self.init(label: Text(title), content: Text(value))
-    }
-}
 
 // MARK: - Toolbar
 
@@ -267,6 +63,15 @@ extension ToolbarContentBuilder {
 
 // MARK: - View modifiers and environment
 
+// `@State`, which the SDK declares as a macro that the command line tools cannot expand (as Kept in storeui/Tasks.swift).
+@propertyWrapper struct EncoreKept<Value>: DynamicProperty {
+    private var state: State<Value>
+    init(wrappedValue: Value) { state = State(initialValue: wrappedValue) }
+    var wrappedValue: Value { get { state.wrappedValue } nonmutating set { state.wrappedValue = newValue } }
+    var projectedValue: Binding<Value> { state.projectedValue }
+}
+extension EncoreKept where Value: ExpressibleByNilLiteral { init() { self.init(wrappedValue: nil) } }
+
 // Presenting a full-screen cover while a sheet is still dismissing fails or crashes on iOS 15.6. Keep the request
 // pending until the sheet has left the hierarchy, then present through the system's isPresented overload.
 @available(iOS 14.0, *)
@@ -274,9 +79,13 @@ private struct EncoreDeferredFullScreenCover<Item: Identifiable, Cover: View>: V
     @Binding var item: Item?
     let onDismiss: (() -> Void)?
     let cover: (Item) -> Cover
-    @State private var shown: Item?
-    @State private var isPresented = false
-    @State private var generation = 0
+    @EncoreKept private var shown: Item?
+    @EncoreKept private var isPresented = false
+    @EncoreKept private var generation = 0
+
+    init(item: Binding<Item?>, onDismiss: (() -> Void)?, cover: @escaping (Item) -> Cover) {
+        _item = item; self.onDismiss = onDismiss; self.cover = cover
+    }
 
     @MainActor public func body(content: Content) -> some View {
         content
@@ -341,15 +150,7 @@ extension View {
     nonisolated public func toolbarBackground<S: ShapeStyle>(_ style: S, for bars: ToolbarPlacement...) -> some View { self }
     nonisolated public func toolbarBackground(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { self }
     nonisolated public func toolbarColorScheme(_ colorScheme: ColorScheme?, for bars: ToolbarPlacement...) -> some View { self }
-    nonisolated public func kerning(_ kerning: CGFloat) -> some View { self }
-    nonisolated public func scrollContentBackground(_ visibility: Visibility) -> some View { self }
     nonisolated public func persistentSystemOverlays(_ visibility: Visibility) -> some View { self }
-
-    nonisolated public func navigationDestination<D: Hashable, C: View>(for data: D.Type,
-                                                                         @ViewBuilder destination: @escaping (D) -> C) -> some View {
-        encoreNavigationBuildStack.last?.register(data, destination: destination)
-        return self
-    }
 }
 
 private struct EncoreTintKey: EnvironmentKey {
