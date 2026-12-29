@@ -26,6 +26,7 @@
 #include <mach-o/getsect.h>
 #include <mach-o/loader.h>
 #include <mach/mach.h>
+#include <os/log.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -509,6 +510,8 @@ uintptr_t encoreMissingCalled(unsigned index) {
     if (gSeen[index]) return gResults[index];
     const uintptr_t result = gResults[index] = fallbackResult(name);
     __atomic_store_n(&gSeen[index], 1, __ATOMIC_RELEASE);
+    // Once for each function: what an app asked for that is not there, in its log.
+    os_log_info(OS_LOG_DEFAULT, "encore: %{public}s called %{public}s, which this iOS does not have", gImages[index], name);
     if (logging < 0) logging = access("/private/var/tmp/encore-log-missing", F_OK) == 0;
     if (!logging) return result;
     int fd = open("/private/var/tmp/encore-missing-calls.txt", O_WRONLY | O_CREAT | O_APPEND, 0644);

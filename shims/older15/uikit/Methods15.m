@@ -305,6 +305,16 @@ static void installOthers(void) {
             if (done) done(image, actual, image ? nil : error ?: [NSError errorWithDomain:AVFoundationErrorDomain code:AVErrorUnknown userInfo:nil]);
         }];
     }, "v@:{?=qiIq}@?", NO);
+    // Signing in only with what is on the phone already (option 1). iOS 15 cannot ask for just that; the app hears what it hears when there
+    // is nothing, and shows its own page. Other than that it is the ordinary request.
+    add("ASAuthorizationController", "performRequestsWithOptions:", ^(id self, NSUInteger options) {
+        if (!(options & 1)) { ((void (*)(id, SEL))objc_msgSend)(self, sel_registerName("performRequests")); return; }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            id delegate = ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("delegate")); SEL failed = sel_registerName("authorizationController:didCompleteWithError:");
+            NSError *none = [NSError errorWithDomain:@"com.apple.AuthenticationServices.AuthorizationError" code:1001 userInfo:nil];       // canceled
+            if ([delegate respondsToSelector:failed]) ((void (*)(id, SEL, id, id))objc_msgSend)(delegate, failed, self, none);
+        });
+    }, "v@:Q", NO);
     static const char rateKey = 0;
     add("AVPlayer", "defaultRate", ^float(id self) { NSNumber *rate = objc_getAssociatedObject(self, &rateKey); return rate ? rate.floatValue : 1; }, "f@:", NO);
     add("AVPlayer", "setDefaultRate:", ^(id self, float rate) { objc_setAssociatedObject(self, &rateKey, @(rate), OBJC_ASSOCIATION_RETAIN_NONATOMIC); }, "v@:f", NO);
