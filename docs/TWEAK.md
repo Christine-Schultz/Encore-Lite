@@ -31,7 +31,8 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
    Only patched apps are updated to versions for a newer iOS. `appstored` asks for the updates of all apps in one request, which names one iOS. The
    hook has `-[UpdatesTask main]` send two: as iOS 27.2 for the apps that `encore-patch` patches by itself (`patched.plist`
    next to `forced.txt`, where the sandbox of `appstored` lets it look), as the phone's own iOS for all others, and puts the answers together. So those keep the updates that run
-   here, with nobody else asked. Buying does the same for an app that is on the phone and not patched; a new one is bought as iOS 27.2. The waiting
+   here, with nobody else asked. Buying does the same for an app that is on the phone and not patched; a new one is bought as iOS 27.2. A purchase
+   that iOS sends again after the payment sheet is composed anew and passes the same place (`hookRetry`, 0.6.3). The waiting
    updates are also deleted when an app is not patched any more. This is how iOS 16's `appstored` works. If iOS 17's has no such class, the log says
    "the list of updates cannot be asked for in two parts", and all apps are asked for as iOS 27.2 as before.
    The same switch makes TestFlight report iOS 27.2 (24B156) for beta compatibility checks. On RootHide, enable
