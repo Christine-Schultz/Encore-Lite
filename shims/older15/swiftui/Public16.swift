@@ -414,3 +414,19 @@ extension List {
         self.init(selection: selection.encoreOptional) { ForEach(data, id: id, editActions: editActions, content: rowContent) }
     }
 }
+
+extension LocalizedStringKey.StringInterpolation {
+    @_semantics("swiftui.localized.appendInterpolation_@_specifier")
+    public mutating func appendInterpolation(_ resource: LocalizedStringResource) { appendInterpolation(Text(resource)) }
+}
+extension Form where Content == EncoreSwiftUI16::FormStyleConfiguration.Content {
+    nonisolated public init(_ configuration: EncoreSwiftUI16::FormStyleConfiguration) { self.init { configuration.content } }
+}
+/// Asked through a protocol that has no such function here: any shape takes what it is offered.
+@_silgen_name("$s7SwiftUI5ShapeP12sizeThatFitsySo6CGSizeVAA16ProposedViewSizeVFTj")
+public func encoreShapeSize(_ proposal: EncoreSwiftUI16::ProposedViewSize) -> CGSize { proposal.replacingUnspecifiedDimensions() }
+extension Gradient: ShapeStyle {
+    private var style: LinearGradient { LinearGradient(gradient: self, startPoint: .top, endPoint: .bottom) }
+    nonisolated public func _apply(to shape: inout _ShapeStyle_Shape) { style._apply(to: &shape) }
+    nonisolated public static func _apply(to type: inout _ShapeStyle_ShapeType) { LinearGradient._apply(to: &type) }
+}

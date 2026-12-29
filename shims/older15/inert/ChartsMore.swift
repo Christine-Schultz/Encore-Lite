@@ -7,3 +7,8 @@ extension ChartContent where Body == Never {
 extension Chart3DContent where Body == Never {
     public var body: Never { fatalError("a mark has no body") }
 }
+
+// These are for charts in depth too, and the interface says it in a way that the generator leaves out.
+extension PointMark: ChartContent { public typealias Body = Never }
+extension RectangleMark: ChartContent { public typealias Body = Never }
+extension RuleMark: ChartContent { public typealias Body = Never }

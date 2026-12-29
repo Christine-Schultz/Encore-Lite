@@ -37,6 +37,11 @@ extension Clock {
   public func sleep(for duration: Instant.Duration, tolerance: Instant.Duration? = nil) async throws {
     try await sleep(until: now.advanced(by: duration), tolerance: tolerance)
   }
+  public func measure(_ work: () throws -> Void) rethrows -> Instant.Duration {
+    let start = now
+    try work()
+    return start.duration(to: now)
+  }
 }
 
 public struct ContinuousClock: Sendable {
@@ -168,3 +173,5 @@ extension Task where Success == Never, Failure == Never {
     try await clock.sleep(until: deadline, tolerance: tolerance)
   }
 }
+
+extension Task where Success == Never, Failure == Never { public static var basePriority: TaskPriority? { currentPriority } }

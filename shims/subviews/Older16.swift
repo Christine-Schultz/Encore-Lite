@@ -146,9 +146,11 @@ extension View {
 // MARK: - The rest
 
 extension ButtonBorderShape { public static var circle: ButtonBorderShape { .capsule } }
+#if !ENCORE_IOS15       // there it is in older15/swiftui/Text15.swift
 extension Text {
     public func monospaced(_ isActive: Bool = true) -> Text { isActive ? font(.body.monospaced()) : self }
 }
+#endif
 public struct MenuControlGroupStyle: ControlGroupStyle {
     public init() {}
     public func makeBody(configuration: Configuration) -> some View { configuration.content }

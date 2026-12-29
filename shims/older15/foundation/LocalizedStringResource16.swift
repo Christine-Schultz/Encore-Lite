@@ -105,3 +105,6 @@ extension String {
 extension AttributedString {
     public init(localized resource: LocalizedStringResource) { self.init(String(localized: resource)) }
 }
+extension String.LocalizationValue.StringInterpolation {
+    public mutating func appendInterpolation<T: CustomLocalizedStringResourceConvertible>(_ value: T) { appendInterpolation(String(localized: value.localizedStringResource)) }
+}
