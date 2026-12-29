@@ -300,6 +300,100 @@ size_t encore_replace_ldapr(Bytes &d) {
     return count;
 }
 
+size_t encore_give_caches(Bytes &d) {
+    if (!encore_is_macho(d) || encore_is_encrypted(d)) return 0;
+    struct Segment { uint64_t at, address, size, offset, bytes; uint32_t protection; std::string name; };
+    struct Section { uint64_t address, size; };
+    std::vector<Segment> segments; std::vector<Section> conformances, types, constants; Section code{0, 0};
+    eachCommand(d, [&](uint32_t cmd, uint32_t size, uint64_t at) {
+        if (cmd != LC_SEGMENT) return;
+        const std::string name((const char *)d.data() + at + 8, strnlen((const char *)d.data() + at + 8, 16));
+        segments.push_back({at, load<uint64_t>(d, at + 24), load<uint64_t>(d, at + 32), load<uint64_t>(d, at + 40), load<uint64_t>(d, at + 48), load<uint32_t>(d, at + 60), name});
+        for (uint32_t i = 0, n = load<uint32_t>(d, at + 64); i < n && 72 + 80ULL * (i + 1) <= size; i++) {
+            const uint64_t section = at + 72 + 80ULL * i; const char *text = (const char *)d.data() + section;
+            const std::string called(text, strnlen(text, 16));
+            if (called == "__text") code = {load<uint64_t>(d, section + 32), load<uint64_t>(d, section + 40)};
+            if (name == "__TEXT" && !(load<uint32_t>(d, section + 64) & 0x80000400) && load<uint32_t>(d, section + 48)) constants.push_back({load<uint64_t>(d, section + 32), load<uint64_t>(d, section + 40)});
+            if (called == "__swift5_proto") conformances.push_back({load<uint64_t>(d, section + 32), load<uint64_t>(d, section + 40)});
+            if (called == "__swift5_types" || called == "__swift5_types2") types.push_back({load<uint64_t>(d, section + 32), load<uint64_t>(d, section + 40)});
+        }
+    });
+    // The room comes between the last segment with data and __LINKEDIT, which nothing refers to by address.
+    std::sort(segments.begin(), segments.end(), [](const Segment &a, const Segment &b) { return a.address < b.address; });
+    if (segments.size() < 2 || segments.back().name != "__LINKEDIT") return 0;
+    Segment &data = segments[segments.size() - 2], &link = segments.back();
+    if ((data.protection & 3) != 3 || data.protection & 4 || data.address + data.size != link.address) return 0;
+    auto offsetOf = [&](uint64_t address, uint64_t length) -> uint64_t {
+        for (auto &s : segments) if (address >= s.address && address - s.address <= s.bytes && length <= s.bytes - (address - s.address)) return s.offset + (address - s.address);
+        return 0;
+    };
+    auto read = [&](uint64_t address, uint32_t &value) { const uint64_t at = offsetOf(address, 4); if (!at || at + 4 > d.size()) return false; value = load<uint32_t>(d, at); return true; };
+    std::set<uint64_t> empty;                                           // the places of the missing references
+    auto each = [&](const std::vector<Section> &sections, const std::function<void(uint64_t)> &body) {
+        for (auto &section : sections) for (uint64_t at = section.address; at + 4 <= section.address + section.size; at += 4) {
+            uint32_t reference; if (!read(at, reference) || !reference || reference & 1) continue;       // odd: a description in another image
+            body(at + (uint64_t)(int64_t)(int32_t)(reference & ~3u));
+        }
+    };
+    auto conformance = [&](uint64_t record) {
+        uint32_t flags, count; if (!read(record + 12, flags) || !(flags >> 17 & 1)) return;            // has a generic witness table
+        uint64_t at = record + 16;
+        if (flags >> 6 & 1) at += 4;                                    // the context of a retroactive one
+        if (flags >> 24 & 0xff) return;                                 // packs: these have more in between, and their own way (packs.cpp)
+        at += (uint64_t)(flags >> 8 & 0xff) * 12;                       // conditional requirements
+        if (flags >> 16 & 1) { if (!read(at, count) || count > 4096) return; at += 4 + 8ULL * count; }   // resilient witnesses
+        uint32_t instantiator, cache;                                   // sizes, instantiator, cache
+        if (read(at + 4, instantiator) && read(at + 8, cache) && !cache) empty.insert(at + 8);
+    };
+    auto type = [&](uint64_t record) {
+        uint32_t flags, cache; if (!read(record, flags) || !(flags & 0x80)) return;                     // generic
+        const uint32_t kind = flags & 0x1f, before = kind == 16 ? 44 : kind == 17 || kind == 18 ? 28 : 0;       // class, struct, enum
+        if (before && read(record + before, cache) && !cache) empty.insert(record + before);
+    };
+    each(conformances, conformance);
+    each(types, type);
+    // The lists have only what can be looked up while the program runs. The others are known by what they are made of.
+    auto to = [&](uint64_t at, uint64_t &target) { uint32_t r; if (!read(at, r) || !r) return false; target = at + (uint64_t)(int64_t)(int32_t)r; return true; };
+    auto isName = [&](uint64_t at) {
+        const uint64_t from = offsetOf(at, 2); if (!from) return false;
+        for (uint64_t i = from; i < d.size() && i - from < 512; i++) {
+            const uint8_t c = d[i]; const bool letter = c == '_' || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c >= 0xc3;
+            if (!c) return i > from;
+            if (!letter && (i == from || !((c >= '0' && c <= '9') || c >= 0x80 || c == '$'))) return false;
+        }
+        return false;
+    };
+    auto isContext = [&](uint64_t at, bool protocol) {                  // a type of this program, or a protocol
+        uint32_t flags; uint64_t name; if (at & 3 || !read(at, flags) || flags & 0xff00) return false;
+        const uint32_t kind = flags & 0x1f; if (protocol ? kind != 3 : kind < 16 || kind > 18) return false;
+        return to(at + 8, name) && isName(name);
+    };
+    for (auto &section : constants) for (uint64_t at = (section.address + 3) & ~3ULL; at + 32 <= section.address + section.size; at += 4) {
+        uint32_t flags; if (!read(at, flags)) break;
+        uint64_t target;
+        if ((flags & 0x80) && (flags & 0x1f) >= 16 && (flags & 0x1f) <= 18 && isContext(at, false)) {
+            const uint32_t before = (flags & 0x1f) == 16 ? 44 : 28; uint64_t pattern;                            // its accessor is code, its pattern data
+            if (to(at + 12, target) && target >= code.address && target < code.address + code.size && to(at + before + 4, pattern) && offsetOf(pattern, 4)) type(at);
+            continue;
+        }
+        if (!read(at + 12, flags) || !(flags >> 17 & 1) || flags & 0x00f00007 || (flags >> 3 & 7) > 1) continue;
+        if (!to(at + 4, target) || ((flags >> 3 & 7) == 0 ? !isContext(target, false) : (target & 7 || !offsetOf(target, 8)))) continue;
+        if (!to(at, target) || (target & 1 ? !offsetOf(target & ~1ULL, 8) : !isContext(target, true))) continue;
+        conformance(at);
+    }
+    if (empty.empty()) return 0;
+    const uint64_t room = 128, start = link.address, total = (empty.size() * room + 0x3fff) & ~0x3fffULL;     // 16 pointers each
+    uint64_t next = start;
+    for (uint64_t place : empty) {
+        const int64_t distance = (int64_t)next - (int64_t)place;
+        if (distance > INT32_MAX) return 0;
+        store<uint32_t>(d, offsetOf(place, 4), (uint32_t)(int32_t)distance); next += room;
+    }
+    store<uint64_t>(d, data.at + 32, data.size + total);
+    store<uint64_t>(d, link.at + 24, link.address + total);
+    return empty.size();
+}
+
 ImportTable encore_parse_imports(const Bytes &d) {
     if (load<uint32_t>(d, 0) != MAGIC) fail("not a thin arm64 Mach-O");
     ImportTable t; uint64_t fixups = 0;
@@ -688,6 +782,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         }
         for (uint64_t at : unneeded(data, encore_parse_imports(data).entries, sys)) store<uint32_t>(data, at, LC_WEAK);
     } catch (const std::runtime_error &) {}                  // leave those imports as they are
+    if (S.preferHostProviders) encore_give_caches(data);
     return data;
 }
 
