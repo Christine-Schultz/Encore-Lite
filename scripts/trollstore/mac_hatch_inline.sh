@@ -24,8 +24,10 @@ ld -arch arm64 -dylib -platform_version ios 16.0 16.0 -syslibroot "$sdk" -lSyste
    -install_name @rpath/libEncoreInlineHook.dylib \
    -flat_namespace -undefined dynamic_lookup \
    "$tmp/inlinehook.o" -o "$libs/libEncoreInlineHook.dylib"
+extra="--hook-entitlements"
+[ "$HOOK_ENT" = 0 ] && extra=""
 python3 -m scripts.trollstore.cli patch --ipa "$ipa" \
     --output HatchApp-inlinehook.ipa --libraries "$libs" \
-    --signer ldid --hook-entitlements --report hatch-inline-report.json
+    --signer ldid $extra --report hatch-inline-report.json
 python3 -m scripts.trollstore.cli verify --ipa HatchApp-inlinehook.ipa
 echo "done: HatchApp-inlinehook.ipa (install via TrollStore)"
