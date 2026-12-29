@@ -45,11 +45,31 @@ log "== symbol catalog + provided libraries =="
 # build_lite.py does not produce these; the TrollStore pipeline needs them.
 python3 scripts/build_sdk_catalog.py >>"$LOG" 2>&1 \
   || fail "build_sdk_catalog.py failed; see $LOG"
+# build_ios16_tbds.py does not emit libSystem.B.dylib.tbd, but the
+# Observation / swift-darwin / swift-signal links reference it. A minimal
+# stub is enough: those links only need the install name present.
+if [ ! -f build/sdk131/ios16_tbds/libSystem.B.dylib.tbd ]; then
+  cat > build/sdk131/ios16_tbds/libSystem.B.dylib.tbd <<'TBDEOF'
+--- !tapi-tbd
+tbd-version: 4
+targets: [ arm64-ios ]
+install-name: '/usr/lib/libSystem.B.dylib'
+exports:
+  - targets: [ arm64-ios ]
+    symbols: [ _malloc, _free, _abort ]
+...
+TBDEOF
+  log "wrote minimal libSystem.B.dylib.tbd stub"
+fi
 for extra in build_observation build_synchronization build_uikit \
              build_image_playground build_contact_provider; do
   python3 "scripts/$extra.py" >>"$LOG" 2>&1 \
     || log "WARN: $extra.py failed; see $LOG (continuing without it)"
 done
+bash shims/swift-darwin/build.sh "$PWD/build/sdk131/ios16_tbds" >>"$LOG" 2>&1 \
+  || log "WARN: swift-darwin build failed; see $LOG (continuing without it)"
+bash shims/swift-signal/build.sh "$PWD/build/sdk131/ios16_tbds" >>"$LOG" 2>&1 \
+  || log "WARN: swift-signal build failed; see $LOG (continuing without it)"
 # _cache_images.txt: every cache image path, from the .tbd install names.
 python3 - <<'PYEOF' >>"$LOG" 2>&1 || log "WARN: _cache_images.txt generation failed"
 import pathlib, re
@@ -75,7 +95,8 @@ cp -R build/mobile "$OUT/artifacts/mobile"
   || log "WARN: build/sdk/SDK16.tsv missing"
 [ -d build/sdk131/ios16_tbds ] && cp -R build/sdk131/ios16_tbds "$OUT/artifacts/" \
   || log "WARN: build/sdk131/ios16_tbds missing"
-for dir in observation synchronization uikit image-playground contacts; do
+for dir in observation synchronization uikit image-playground contacts \
+           swift-darwin swift-signal; do
   [ -d "build/$dir" ] && cp -R "build/$dir" "$OUT/artifacts/" \
     || log "WARN: build/$dir missing"
 done
