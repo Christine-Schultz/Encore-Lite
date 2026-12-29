@@ -6,6 +6,7 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 #include <dlfcn.h>
+#include <pthread.h>
 
 static void add(const char *className, const char *selector, id block, const char *types, BOOL onClass) {
     Class cls = objc_getClass(className);
@@ -351,10 +352,31 @@ static void installOthers(void) {
     add("CLGeocoder", "isGeocoding", ^BOOL(id self) { return NO; }, "B@:", NO);
 }
 
+// iOS 15's SwiftUI updates its views from a timer with no transaction of Core Animation around it. An app that begins and commits one of its own
+// while a view is made (Antigravity) then lays the whole screen out in the middle of being laid out, and Swift ends it. Inside of
+// one of ours the app's waits for the end, as on iOS 16.
+static void installTransaction(void) {
+    static dispatch_once_t once;
+    Class timer = objc_getClass("_TtC7SwiftUI11DisplayLink") ?: objc_getClass("SwiftUI.DisplayLink");
+    SEL tick = sel_registerName("displayLinkTimer:");
+    Method method = timer ? class_getInstanceMethod(timer, tick) : NULL;
+    if (!method) return;
+    dispatch_once(&once, ^{
+        void (*original)(id, SEL, id) = (void (*)(id, SEL, id))method_getImplementation(method);
+        method_setImplementation(method, imp_implementationWithBlock(^(id self, id link) {
+            const BOOL main = pthread_main_np();
+            if (main) [CATransaction begin];
+            original(self, tick, link);
+            if (main) [CATransaction commit];
+        }));
+    });
+}
+
 __attribute__((constructor)) static void installOlderMethods(void) {
     dispatch_block_t install = ^{
         if (objc_getClass("UIView")) { installOrientation(); installBars(); installSheets(); installViews(); installDelegates(); }
         installOthers();
+        installTransaction();
     };
     install();
     dispatch_async(dispatch_get_main_queue(), install);         // the app's own frameworks load after this library
