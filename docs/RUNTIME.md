@@ -624,3 +624,12 @@ Found for 0.4.13:
 What is missing or different: `Section(isExpanded:)` is always open, SwiftData has no iCloud sync or history,
 `SubscriptionStoreView(groupID:)` shows only plans the app has asked for or the person has bought, zoom transitions and the glass of iOS 26 do nothing, text renderers draw plain text, the
 photo picker is always a sheet, map features cannot be selected, and plots of a function do not exist.
+
+Found for 0.6.4:
+
+- `Font.scaled(by:)` (iOS 26) had a stand-in that returned zero. A `Font` is one reference, so that was a font with nothing in it, and SwiftUI ended
+  comparing it with another (`FontKey`, address 0 below `AGGraphGetValue`): Hermes Agent, two seconds after it opened. It is a real font now, of the size
+  it has at that moment, in `tweak/ios17/compat/Text26.swift`, with `Font.resolve(in:)`, `View.lineHeight`, a `TextField` with a
+  `LocalizedStringResource` and the `TextEditor` for an `AttributedString`. iOS 15, 16 and 17 build the same file; `scripts/test_text26.sh` runs it on a Mac.
+- `OutputSpan`, the collections of `enumerated()`, `EntityProperty(identifier:title:getter:)`, `introductoryOfferEligibility(compactJWS:)` and
+  `CADynamicRangeHigh` were missing too. Nothing had come as far as to need them.

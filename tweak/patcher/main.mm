@@ -113,9 +113,9 @@ static NSString *const kHelper = jailbreakPath(@"/usr/libexec/encore-lite/decryp
 // fetched on demand (not bundled) and cached beside it.
 static NSString *const kDecryptV5 = jailbreakPath(@"/usr/libexec/encore-lite/encore-decrypt");
 static NSString *const kHermesBin = jailbreakPath(@"/usr/libexec/encore-lite/hermes");
-static const char *const kHermesURL = "https://repo.px86.dev/encore-lite/hermes-arm64";
+static const char *const kHermesURL = "https://repo.px86.dev/encore-lite/hermes-arm64-2";
 // It runs as root, so only this one build of it is accepted. Change it together with the file on the server.
-static const char *const kHermesSHA256 = "d97f86a7bf63d9f5c109eb255471ed486caf9568167c41752cbd114a87d31974";
+static const char *const kHermesSHA256 = "4fe9815fb1fc01eca60f4b7a6033ffa5aae5f2e0773b48d51430e81f15790e73";
 static NSString *const kDecryptLog = jailbreakPath(@"/var/log/encore-decrypt.log");
 #if TARGET_OS_OSX
 static NSString *const kSigner = @"/opt/homebrew/bin/ldid";                // tests
@@ -1202,6 +1202,14 @@ static int decryptV5(const App &a, NSString *work, NSString *log) {
     return status;
 }
 
+// "decryption failed (1)", and why if the helper said it (fatal in encore-decrypt.go).
+static NSString *decryptionFailure(int status, NSString *log) {
+    NSString *said = [NSString stringWithContentsOfFile:log encoding:NSUTF8StringEncoding error:nil], *mark = @"encore-decrypt: reason: ";
+    NSRange at = [said rangeOfString:mark options:NSBackwardsSearch];
+    NSString *why = at.length ? [[said substringFromIndex:NSMaxRange(at)] componentsSeparatedByString:@"\n"].firstObject : @"";
+    return why.length ? [NSString stringWithFormat:@"decryption failed (%d): %@", status, why] : [NSString stringWithFormat:@"decryption failed (%d)", status];
+}
+
 // Refuse encrypted input before changing any files on a system without the decryption helper.
 static void rejectEncrypted(const App &a) {
     if (ELCapabilityEnabled(ELCapEncrypted)) return;
@@ -1267,13 +1275,13 @@ static void patchApp(const App &a, bool settle = false) {
             say(@"  decrypting (iOS %d FairPlay)", a.major);
             int status = decryptV5(a, work, log);
             if (status == kNoSession) fail(@"nobody is signed in to the App Store");
-            if (status || encore_is_encrypted(readFile([copy stringByAppendingPathComponent:a.executable]))) fail(@"decryption failed (%d)", status);
+            if (status || encore_is_encrypted(readFile([copy stringByAppendingPathComponent:a.executable]))) fail(@"%@", decryptionFailure(status, log));
             decrypted = true;   // hermes decrypted every program: all are signed again, like those of a decrypt.day app
         } else {
             working.setStep(@"Decrypting");
             say(@"  decrypting");
             int status = run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
-            if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
+            if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"%@", decryptionFailure(status, log));
         }
 
         working.setStep(@"Checking");
@@ -1513,7 +1521,7 @@ static NSString *exportApp(const App &a) {
             int status = v5 ? decryptV5(a, work, log) : run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
             if (status == kNoSession) fail(@"nobody is signed in to the App Store");
             chmod(log.fileSystemRepresentation, 0644);
-            if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
+            if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"%@", decryptionFailure(status, log));
         } else if (copyfile(a.path.fileSystemRepresentation, copy.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE)) fail(@"cannot copy the app: %s", strerror(errno));
 
         for (NSString *extension in extensionsOf(copy)) if (!knownKind([copy stringByAppendingPathComponent:extension])) {

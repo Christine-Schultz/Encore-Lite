@@ -92,6 +92,7 @@ MODULES = [
     ('EncoreStringSpan', ['missing/runtime/StringSpan.swift'], None, []),
     ('EncoreStoreKit26', ['../tweak/ios17/compat/StoreKit26.swift'], 'StoreKit', []),
     ('EncoreSmall26', ['../tweak/ios17/compat/Small26.swift'], None, []),
+    ('EncoreLineHeight', ['../tweak/ios17/compat/LineHeight26.swift'], 'CoreText', ['-enable-experimental-feature', 'ModuleSelector']),
 ]
 # Source -> the types in it that iOS 17.0 has.
 DEDUPED = {
@@ -138,7 +139,7 @@ SALVAGED = [
     ('EncoreStoreKitMore', ['missing/storeui/StoreKitMore.swift'], 'StoreKit', []),
     ('EncoreMapKitMissing', ['missing/swiftui/MapKitContent.swift'], '_MapKit_SwiftUI', []),
     ('EncoreMore17', ['../tweak/ios17/compat/More17.swift'], 'SwiftUI', []),
-    ('EncoreGlass', ['../tweak/ios17/compat/Glass17.swift', 'missing/swiftui/Corners26.swift'], 'SwiftUI', []),
+    ('EncoreGlass', ['../tweak/ios17/compat/Glass17.swift', '../tweak/ios17/compat/Text26.swift', 'missing/swiftui/Corners26.swift'], 'SwiftUI', ['-enable-experimental-feature', 'ModuleSelector']),
     ('EncoreCorners', ['missing/uikit/Corners26.swift'], 'UIKit', []),
     ('EncoreSpeech', ['missing/frameworks/Speech26.swift'], 'Speech', []),
     ('EncoreIntents26', ['missing/frameworks/Intents26.swift'], 'AppIntents', []),

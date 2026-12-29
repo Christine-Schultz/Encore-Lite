@@ -209,6 +209,16 @@ def anyway(phone):
     whole(phone, 'asked for')           # as far as it gets here: there is no helper that decrypts
     error = plistlib.loads((phone.state / 'result.plist').read_bytes())['com.example.a']['error']
     assert error.startswith('decryption failed') and state() == 'runs', (error, state())
+    # What the helper says about it is told to the user.
+    helper = phone.root / 'usr/libexec/encore-lite/decrypt'
+    helper.parent.mkdir(parents=True, exist_ok=True)
+    helper.write_text('#!/bin/sh\necho encore-decrypt: packaging\necho "encore-decrypt: reason: the network is down"\nexit 1\n')
+    helper.chmod(0o755)
+    (phone.choices / 'com.example.a').write_text('adapt')
+    whole(phone, 'asked for again')
+    error = plistlib.loads((phone.state / 'result.plist').read_bytes())['com.example.a']['error']
+    assert error == 'decryption failed (1): the network is down', error
+    helper.unlink()
     record = phone.state / 'apps/com.example.a/record.plist'
     record.parent.mkdir(parents=True, exist_ok=True)
     record.write_bytes(plistlib.dumps({'path': 'of the version before', 'version': '0', 'files': [], 'embedded': [], 'decrypted': False}))
