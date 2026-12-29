@@ -874,6 +874,62 @@ static void embed(const App &a, NSArray<NSString *> *names) {
     if (names.count) linkShort(a.path, &folder);
     if (names.count) noteRoot(a, like);
 }
+// ---- texts that iOS 15 can read
+// Since iOS 16 an app may have one file with a text in all languages (Localizable.loctable) in place of a folder for each language with a
+// file in it. iOS 15 finds nothing then, and the app shows the names of its texts (Claude). The same texts in the older files:
+// strings, and for those that depend on a number stringsdict. `body` gets the place of each, below the app, and what is in it.
+static void eachOlderText(NSString *app, const std::function<void(NSString *rel, NSDictionary *contents)> &body) {
+    for (NSString *rel in filesBelow(app)) @autoreleasepool {
+        if (![rel.pathExtension isEqual:@"loctable"] || isEmbedded(rel)) continue;
+        NSDictionary *all = [NSDictionary dictionaryWithContentsOfFile:[app stringByAppendingPathComponent:rel]];
+        NSString *folder = rel.stringByDeletingLastPathComponent, *name = rel.lastPathComponent.stringByDeletingPathExtension;
+        for (NSString *language in all) {
+            NSDictionary *texts = all[language];
+            if ([language isEqual:@"LocProvenance"] || [language containsString:@"/"] || ![texts isKindOfClass:NSDictionary.class]) continue;
+            NSMutableDictionary *plain = [NSMutableDictionary dictionary], *counted = [NSMutableDictionary dictionary];
+            for (id key in texts) {
+                if ([texts[key] isKindOfClass:NSString.class]) plain[key] = texts[key];
+                else if ([texts[key] isKindOfClass:NSDictionary.class]) counted[key] = texts[key];
+            }
+            NSString *to = [[folder stringByAppendingPathComponent:[language stringByAppendingPathExtension:@"lproj"]] stringByAppendingPathComponent:name];
+            if (plain.count) body([to stringByAppendingPathExtension:@"strings"], plain);
+            if (counted.count) body([to stringByAppendingPathExtension:@"stringsdict"], counted);
+        }
+    }
+}
+// Those that the app does not have itself. `ours`: made for it before.
+static NSArray<NSString *> *olderTexts(NSString *app, NSArray *ours = nil) {
+    NSMutableArray *out = [NSMutableArray array];
+    if (!kSystem || kSystem->major != 15) return out;
+    eachOlderText(app, [&](NSString *rel, NSDictionary *) {
+        struct stat st; if ([ours containsObject:rel] || lstat([app stringByAppendingPathComponent:rel].fileSystemRepresentation, &st)) [out addObject:rel];
+    });
+    return out;
+}
+static void writeOlderTexts(NSString *app, NSString *executable, NSArray<NSString *> *names) {
+    if (!names.count) return;
+    struct stat like, folder; NSSet *wanted = [NSSet setWithArray:names];
+    if (stat([app stringByAppendingPathComponent:executable].fileSystemRepresentation, &like) || stat(app.fileSystemRepresentation, &folder)) fail(@"%@ cannot be read", app);
+    like.st_mode = (like.st_mode & ~07777) | 0644;
+    eachOlderText(app, [&](NSString *rel, NSDictionary *contents) {
+        if (![wanted containsObject:rel]) return;
+        NSData *data = [NSPropertyListSerialization dataWithPropertyList:contents format:NSPropertyListBinaryFormat_v1_0 options:0 error:nil];
+        NSString *path = [app stringByAppendingPathComponent:rel], *at = path.stringByDeletingLastPathComponent;
+        if (!data) return;
+        if (!mkdir(at.fileSystemRepresentation, 0755)) (void)lchown(at.fileSystemRepresentation, folder.st_uid, folder.st_gid);
+        else if (errno != EEXIST) fail(@"cannot create %@: %s", at, strerror(errno));
+        writeFile(path, data.bytes, data.length, &like);
+    });
+    say(@"  %lu files with texts for iOS 15", (unsigned long)names.count);
+}
+static void removeOlderTexts(NSString *app, NSArray<NSString *> *names) {
+    for (NSString *rel in names) {
+        if (![rel containsString:@".lproj/"] || [rel containsString:@".."]) continue;
+        NSString *path = [app stringByAppendingPathComponent:rel];
+        unlink(path.fileSystemRepresentation); rmdir(path.stringByDeletingLastPathComponent.fileSystemRepresentation);       // if nothing else is in it
+    }
+}
+
 // Identifies the version of the embedded files.
 static NSString *digestOf(NSArray<NSString *> *names) {
     static NSMutableDictionary<NSString *, NSString *> *known = [NSMutableDictionary dictionary];       // asked for each app, and they are large
@@ -905,6 +961,7 @@ static void putBack(const App &a, NSDictionary *record) {
         writeFile([a.path stringByAppendingPathComponent:rel], b.data(), b.size(), &st);
     }
     if ([record[@"trustMarker"] boolValue]) unlink(trustMarker(a).fileSystemRepresentation);
+    removeOlderTexts(a.path, record[@"texts"]);
     if (![record[@"embedded"] count]) return;
     unlink([a.path stringByAppendingPathComponent:kEmbeddedShort].fileSystemRepresentation);
     remove([a.path stringByAppendingPathComponent:kEmbedded]);
@@ -1000,7 +1057,7 @@ static void updateApp(const App &a, NSDictionary *record, const RewriteSettings 
         NSMutableDictionary *entry = [record mutableCopy]; NSString *file = [folder stringByAppendingPathComponent:@"record.plist"];
         NSMutableArray *embedded = [NSMutableArray arrayWithArray:record[@"embedded"] ?: @[]];
         for (auto &l : libraries) if (![embedded containsObject:@(fileName(l).c_str())]) [embedded addObject:@(fileName(l).c_str())];
-        entry[@"files"] = names; entry[@"embedded"] = embedded;
+        entry[@"files"] = names; entry[@"embedded"] = embedded; entry[@"texts"] = olderTexts(a.path, record[@"texts"]);
         finishing(); working.setStep(@"Installing");
         if (![entry writeToFile:file atomically:YES]) fail(@"cannot write the record");
         if (changed.count) stopApp(a);
@@ -1013,6 +1070,7 @@ static void updateApp(const App &a, NSDictionary *record, const RewriteSettings 
         try {
             if (makeTrustMarker(a)) entry[@"trustMarker"] = @YES;
             embed(a, embedded);
+            writeOlderTexts(a.path, a.executable, entry[@"texts"]);
             for (NSString *rel in changed) @autoreleasepool {
                 NSString *to = [previous stringByAppendingPathComponent:rel]; makeFolder(to.stringByDeletingLastPathComponent);
                 if (copyfile([a.path stringByAppendingPathComponent:rel].fileSystemRepresentation, to.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_CLONE)) fail(@"cannot keep %@: %s", rel, strerror(errno));
@@ -1268,12 +1326,13 @@ static void patchApp(const App &a, bool settle = false) {
         for (auto &l : libraries) [embedded addObject:@(fileName(l).c_str())];
         if (kEmbeds && !signOnly) [embedded addObjectsFromArray:markersOf(a.identifier)];
         // The marker is made first and the record says so: an app that is given back does not keep it.
-        NSDictionary *entry = @{@"trustMarker": @(makeTrustMarker(a)), @"path": a.path, @"version": a.version, @"files": names, @"embedded": embedded,
+        NSDictionary *entry = @{@"trustMarker": @(makeTrustMarker(a)), @"texts": olderTexts(a.path), @"path": a.path, @"version": a.version, @"files": names, @"embedded": embedded,
                                 @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"allSigned": @(unsettled), @"decrypted": @(decrypted), @"needed": @(a.needsNewer), @"outside": @(a.outside), @"date": NSDate.date};
         if (![entry writeToFile:[record stringByAppendingPathComponent:@"record.plist"] atomically:YES]) fail(@"cannot write the record");
         stopApp(a);
         try {
             if (embedded.count) embed(a, embedded);
+            writeOlderTexts(a.path, a.executable, entry[@"texts"]);
             for (NSString *rel in names) @autoreleasepool {
                 NSString *to = [a.path stringByAppendingPathComponent:rel]; struct stat st;
                 if (stat(to.fileSystemRepresentation, &st)) fail(@"%@ disappeared", rel);
@@ -1376,6 +1435,7 @@ static void makeStandalone(NSString *copy, NSString *executable, bool again, con
         NSString *to = [[copy stringByAppendingPathComponent:kEmbeddedShort] stringByAppendingPathComponent:marker];
         makeFolder(to.stringByDeletingLastPathComponent); writeFile(to, "", 0, nullptr); chmod(to.fileSystemRepresentation, 0644);
     }
+    writeOlderTexts(copy, executable, olderTexts(copy));
     lowerMinimum(copy, system);
     for (NSString *extension in extensionsOf(copy)) lowerMinimum([copy stringByAppendingPathComponent:extension], system);
     say(@"  signing %zu files", changes.size());
