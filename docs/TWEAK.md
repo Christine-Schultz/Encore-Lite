@@ -37,7 +37,7 @@ with a higher reported firmware version reach the check. On another iOS Sileo ma
    The same switch makes TestFlight report iOS 27.2 (24B156) for beta compatibility checks. On RootHide, enable
    tweak injection for TestFlight and reopen it after changing the switch. A beta may still need APIs missing on iOS 16.
 2. launchd starts `encore-patch auto` when the folder of installed apps changes. It takes apps that were installed
-   since Encore Lite, are as the App Store delivered them and require iOS 17 to 18, and updates of patched apps, and for each: decrypts a copy, asks this system which imports it lacks, rewrites the
+   since Encore Lite, are as the App Store delivered them and require iOS 17 to 27, and updates of patched apps, and for each: decrypts a copy, asks this system which imports it lacks, rewrites the
    binaries and shader libraries, signs them, keeps the originals and replaces the files. A failure is tried three times.
 3. `EncoreCellular` ([source](../tweak/cellular/EncoreCellular.m)), in CommCenter, keeps apps with extensions of kinds iOS 16 does not know from
    ending the service that runs the modem. On RootHide, tweak injection has to be on for CommCenter.
@@ -104,7 +104,9 @@ was not at hand.
 
 When the package is updated, `encore-patch auto` also brings the apps up to date that an older version adapted. A name the older library
 lacked was bound to nothing in them, so they would never see what the new one adds. They are rewritten from the files on the phone,
-without decrypting them again, in a few seconds each, and stay as they were if anything fails. An app that was adapted from a Mac against `EncoreApps16` stops working then, because the library belongs to the package.
+without decrypting them again, in a few seconds each, and stay as they were if anything fails. There is one
+exception: an asynchronous function that was missing got a stand-in under another name, and the patched file does not say any more which one. When the
+new library has it, as `Observations` of iOS 26 in 0.6.0, the app is patched again from the App Store's files (`gainsFromOriginals` in `main.mm`). An app that was adapted from a Mac against `EncoreApps16` stops working then, because the library belongs to the package.
 
 A library that stays encrypted only stops an app that loads it at launch. One that is loaded when the app asks for it is left as it is, and what needs it
 does not work (`loadedAtLaunch` in `main.mm`, issue 154: one of ChatGPT's, on an iPhone 8).
