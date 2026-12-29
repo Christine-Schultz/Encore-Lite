@@ -1,0 +1,130 @@
+# Encore-Lite TrollStore Edition
+
+Offline pipeline that turns an already-decrypted IPA whose
+`MinimumOSVersion` is above iOS 16 into an IPA with the EncoreApps16
+compatibility libraries embedded in `Frameworks/e`, for installation with
+TrollStore on iOS 16.6.1 (A12–A16). No jailbreak is used at patch or run
+time. The Mach-O rewriting core is the existing `scripts/rewrite_app.py`;
+see `docs/TROLLSTORE-IMPLEMENTATION-PLAN.md` for the audit and design, and
+`docs/TROLLSTORE-PROGRESS.md` for what is verified and what is not.
+
+> Status: the pipeline is implemented and unit-tested with synthetic
+> Mach-O/IPA fixtures. Building EncoreApps16, patching a real app, TrollStore
+> installation and launching on iOS 16.6.1 are **NOT VERIFIED** yet.
+
+## Requirements
+
+- Apple Silicon Mac, Apple Command Line Tools, Python 3.10+ with NumPy.
+- arm64 Opus headers/static library (`brew install opus`) to build
+  EncoreApps16.
+- The iOS 16 dyld shared cache (`dyld_shared_cache_arm64`) with its numbered
+  subcaches beside it, from the OS cryptex or firmware. Do not download
+  system binaries from untrusted sources.
+- An already-decrypted IPA. Encrypted (FairPlay, `cryptid != 0`) input is
+  rejected; this tool does not decrypt.
+- `codesign` (macOS) or `ldid` for ad-hoc signing.
+
+## Build the compatibility libraries
+
+```sh
+python3 scripts/build_lite.py --cache /path/to/dyld_shared_cache_arm64
+# produces build/mobile/EncoreApps16.dylib
+```
+
+The patch step also needs the other provided libraries an app references
+(libswiftObservation, libswiftSynchronization, libswift_errno/_stdio/_signal,
+ImagePlayground, ContactProvider, and EncoreUIKit16) in one directory —
+the same set the on-device package embeds. Pass that directory with
+`--libraries`. If a referenced library is missing, patching fails with the
+file name instead of producing an IPA that cannot launch.
+
+Static symbol sources (at least one is required, both preferred):
+
+- `build/sdk/SDK16.tsv` — provider-exact backport catalog
+  (`scripts/build_sdk_catalog.py`).
+- `build/sdk131/ios16_tbds/` — iOS 16 `.tbd` export lists
+  (`scripts/build_ios16_tbds.py`), including `_cache_images.txt`.
+
+Without either, patching refuses to guess which imports iOS 16 lacks;
+`--allow-unknown` overrides that at your own risk.
+
+## Commands
+
+Analyze (structure, encryption, Mach-O inventory, static missing-API counts):
+
+```sh
+python3 -m scripts.trollstore.cli analyze --ipa ./Input.ipa \
+    --compat-lib build/mobile/EncoreApps16.dylib
+```
+
+Detailed JSON report:
+
+```sh
+python3 -m scripts.trollstore.cli report --ipa ./Input.ipa \
+    --output ./report.json --compat-lib build/mobile/EncoreApps16.dylib
+```
+
+Patch:
+
+```sh
+python3 -m scripts.trollstore.cli patch \
+    --ipa ./Input.ipa --output ./Output.ipa \
+    --libraries build/mobile --report ./patch-report.json
+```
+
+Options: `--target-ios 16.6.1` (default), `--signer auto|codesign|ldid|none`,
+`--drop-unknown-extensions` (remove extensions whose point iOS 16 does not
+know; otherwise they are kept with a warning and installd may refuse the
+app), `--allow-skipped` (leave unrewritable Mach-O images as they are).
+
+Verify the output structurally:
+
+```sh
+python3 -m scripts.trollstore.cli verify --ipa ./Output.ipa
+```
+
+Exit codes: 0 success, 2 input/patch error, 3 verification failed. The input
+IPA is never modified, and patching is idempotent: re-patching an output IPA
+does not duplicate the compat load command.
+
+## What patching does
+
+1. Extracts and validates the IPA; rejects encrypted or non-arm64 Mach-O
+   images with a named list instead of skipping them silently.
+2. Classifies system imports statically: available on iOS 16, implemented by
+   EncoreApps16, overlay-only, missing/unimplemented, unknown.
+3. Rewrites every thin arm64 chained-fixup Mach-O (main executable,
+   frameworks, extensions) with `scripts/rewrite_app.py`: missing imports
+   that EncoreApps16 exports are redirected to it, unimplemented ones are
+   weak-linked, `__DATA_CONST` is made writable for the runtime.
+4. Relocates the provided libraries to `Frameworks/e` inside the app and
+   points each binary at them with `@loader_path` (short `@rpath/e` form
+   when the header would exceed the room iOS 16 accepts).
+5. Removes `SC_Info`, the Watch app and stale `_CodeSignature` seals;
+   lowers `MinimumOSVersion` to the target (original kept in
+   `EncoreMinimumOSVersion`) for the app and its extensions.
+6. Ad-hoc signs every Mach-O and nested bundle bottom-up with the app's own
+   entitlements minus jailbreak-only keys. TrollStore re-signs on install.
+
+## Known limitations
+
+- Thin arm64 + `LC_DYLD_CHAINED_FIXUPS` only. FAT/arm64e and classic-fixup
+  images that need rewriting fail the patch (reported by name).
+- Weak-linked unimplemented APIs let the app launch but crash if actually
+  called. Zero-returning stand-ins cover only stub-only functions from core
+  frameworks.
+- Without a jailbreak there are no function hooks; some apps that work with
+  the package will still fail as exported/TrollStore apps.
+- Static detection is only as good as the catalog/.tbd inputs; `unknown`
+  imports are left pointing at the system library.
+- Widgets can exceed iOS 16's extension memory limit; the widget-memory
+  raise needs the jailbreak package.
+- TrollStore installation and iOS 16.6.1 launch are NOT VERIFIED. If install
+  or launch fails, keep the patch report JSON and the device crash log
+  (dyld missing-symbol lines name the next shim to implement).
+
+## Tests
+
+```sh
+python3 -m unittest discover -s tests/trollstore -v
+```

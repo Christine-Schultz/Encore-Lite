@@ -1,0 +1,60 @@
+#!/bin/sh
+# mac_collect.sh — one-command Mac handoff for Encore-Lite TrollStore Edition.
+#
+# Run on the Apple Silicon Mac, from the repo root:
+#   sh scripts/trollstore/mac_collect.sh /path/to/dyld_shared_cache_arm64
+#
+# It checks the environment, builds EncoreApps16 (scripts/build_lite.py),
+# runs the offline pipeline tests, then packs the build outputs, symbol
+# sources, logs and a sha256 manifest into trollstore-mac-handoff.tar.gz
+# so they can be sent back in one file. It never touches any IPA.
+set -eu
+cd "$(dirname "$0")/../.."
+
+CACHE="${1:-build/ios16-cache/dyld_shared_cache_arm64}"
+OUT="trollstore-mac-handoff"
+LOG="$OUT/collect.log"
+mkdir -p "$OUT"
+: > "$LOG"
+log() { echo "$*" | tee -a "$LOG"; }
+fail() { log "FAIL: $*"; log "Handoff log kept at $LOG — send it back as-is."; exit 1; }
+
+log "== environment =="
+[ "$(uname -s)" = "Darwin" ] || fail "not macOS (uname=$(uname -s)); run this on the Apple Silicon Mac"
+[ "$(uname -m)" = "arm64" ] || fail "not arm64 (uname -m=$(uname -m))"
+sw_vers | tee -a "$LOG"
+xcode-select -p >>"$LOG" 2>&1 || fail "Command Line Tools not found: xcode-select --install"
+command -v python3 >/dev/null || fail "python3 not found"
+python3 -c 'import numpy' 2>/dev/null || fail "NumPy missing: python3 -m pip install numpy"
+if command -v brew >/dev/null; then
+  brew list opus >/dev/null 2>&1 || fail "Opus missing: brew install opus"
+else
+  log "WARN: brew not found; build will fail if arm64 Opus is absent"
+fi
+[ -f "$CACHE" ] || fail "dyld cache not found at: $CACHE (pass its path as \$1)"
+ls "$CACHE".* >/dev/null 2>&1 || log "WARN: no numbered subcaches beside $CACHE — build may fail"
+log "cache: $CACHE"
+
+log "== build EncoreApps16 =="
+python3 scripts/build_lite.py --cache "$CACHE" >>"$LOG" 2>&1 \
+  || fail "build_lite.py failed; see $LOG"
+[ -f build/mobile/EncoreApps16.dylib ] || fail "build/mobile/EncoreApps16.dylib not produced"
+file build/mobile/EncoreApps16.dylib | tee -a "$LOG"
+
+log "== offline pipeline tests =="
+python3 -m unittest discover -s tests/trollstore >>"$LOG" 2>&1 \
+  || fail "tests/trollstore failed; see $LOG"
+log "tests: OK"
+
+log "== pack handoff =="
+rm -rf "$OUT/artifacts"; mkdir -p "$OUT/artifacts"
+cp -R build/mobile "$OUT/artifacts/mobile"
+[ -f build/sdk/SDK16.tsv ] && cp build/sdk/SDK16.tsv "$OUT/artifacts/" \
+  || log "WARN: build/sdk/SDK16.tsv missing"
+[ -d build/sdk131/ios16_tbds ] && cp -R build/sdk131/ios16_tbds "$OUT/artifacts/" \
+  || log "WARN: build/sdk131/ios16_tbds missing"
+git rev-parse HEAD > "$OUT/artifacts/commit.txt" 2>/dev/null || true
+( cd "$OUT" && find artifacts -type f -exec shasum -a 256 {} + > manifest.sha256 )
+tar -czf trollstore-mac-handoff.tar.gz "$OUT"
+log "DONE: trollstore-mac-handoff.tar.gz ($(du -h trollstore-mac-handoff.tar.gz | cut -f1))"
+log "Send that one file back; a real decrypted IPA can follow separately."
