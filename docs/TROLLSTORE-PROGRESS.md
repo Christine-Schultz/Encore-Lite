@@ -13,7 +13,7 @@ No macOS, no Xcode, no iOS 16 dyld shared cache, no iOS device, no
 | Phase | Status |
 |---|---|
 | 0 Source audit + plan | Done: `docs/TROLLSTORE-IMPLEMENTATION-PLAN.md` |
-| 1 Build EncoreApps16 | NOT VERIFIED — needs Apple Silicon Mac + iOS 16 dyld cache + subcaches + Opus |
+| 1 Build EncoreApps16 | Done on user's Apple Silicon Mac (macOS 27.3.1) 2026-12-29: EncoreApps16.dylib arm64 14 MB, 2064 iOS 16 .tbd stubs, pipeline tests OK on Mac; SDK16.tsv, _cache_images.txt and the other provided libraries were not in that handoff — mac_collect.sh now builds/collects them, re-run pending |
 | 2 IPA Analyzer | Implemented + synthetic tests pass; real IPA NOT VERIFIED |
 | 3 Missing-API detection (static) | Implemented + synthetic tests pass; real catalog/.tbd + real IPA NOT VERIFIED |
 | 4 TrollStore IPA rewriter | Implemented + synthetic tests pass; real app NOT VERIFIED |

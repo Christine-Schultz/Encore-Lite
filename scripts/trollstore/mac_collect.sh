@@ -41,6 +41,28 @@ python3 scripts/build_lite.py --cache "$CACHE" >>"$LOG" 2>&1 \
 [ -f build/mobile/EncoreApps16.dylib ] || fail "build/mobile/EncoreApps16.dylib not produced"
 file build/mobile/EncoreApps16.dylib | tee -a "$LOG"
 
+log "== symbol catalog + provided libraries =="
+# build_lite.py does not produce these; the TrollStore pipeline needs them.
+python3 scripts/build_sdk_catalog.py >>"$LOG" 2>&1 \
+  || fail "build_sdk_catalog.py failed; see $LOG"
+for extra in build_observation build_synchronization build_uikit \
+             build_image_playground build_contact_provider; do
+  python3 "scripts/$extra.py" >>"$LOG" 2>&1 \
+    || log "WARN: $extra.py failed; see $LOG (continuing without it)"
+done
+# _cache_images.txt: every cache image path, from the .tbd install names.
+python3 - <<'PYEOF' >>"$LOG" 2>&1 || log "WARN: _cache_images.txt generation failed"
+import pathlib, re
+tbds = pathlib.Path('build/sdk131/ios16_tbds')
+names = []
+for p in tbds.glob('*.tbd'):
+    m = re.search(r"install-name:\s*'([^']+)'", p.read_text(errors='ignore'))
+    if m:
+        names.append(m.group(1))
+(tbds / '_cache_images.txt').write_text('\n'.join(sorted(names)) + '\n')
+print(f'_cache_images.txt: {len(names)} images')
+PYEOF
+
 log "== offline pipeline tests =="
 python3 -m unittest discover -s tests/trollstore >>"$LOG" 2>&1 \
   || fail "tests/trollstore failed; see $LOG"
@@ -53,6 +75,10 @@ cp -R build/mobile "$OUT/artifacts/mobile"
   || log "WARN: build/sdk/SDK16.tsv missing"
 [ -d build/sdk131/ios16_tbds ] && cp -R build/sdk131/ios16_tbds "$OUT/artifacts/" \
   || log "WARN: build/sdk131/ios16_tbds missing"
+for dir in observation synchronization uikit image-playground contacts; do
+  [ -d "build/$dir" ] && cp -R "build/$dir" "$OUT/artifacts/" \
+    || log "WARN: build/$dir missing"
+done
 git rev-parse HEAD > "$OUT/artifacts/commit.txt" 2>/dev/null || true
 ( cd "$OUT" && find artifacts -type f -exec shasum -a 256 {} + > manifest.sha256 )
 tar -czf trollstore-mac-handoff.tar.gz "$OUT"
