@@ -1163,8 +1163,9 @@ static const int kNoSession = 90;
 static int decryptV5(const App &a, NSString *work, NSString *log) {
     NSString *token = storeToken(), *dsid = storeDSID(), *storefront = storeStorefront();
     if (!token.length || !dsid.length || !storefront.length) return kNoSession;
-    // launchd gives its jobs no HOME. hermes keeps there what it made for this account, which takes minutes to make.
-    if (const struct passwd *me = getpwuid(geteuid()); me && me->pw_dir) setenv("HOME", me->pw_dir, 0);
+    // hermes keeps in HOME what it made for this account, which takes minutes to make. launchd gives its jobs none, and the control app and
+    // a shell each have another: it is always root's own.
+    if (const struct passwd *me = getpwuid(geteuid()); me && me->pw_dir) setenv("HOME", me->pw_dir, 1);
     setenv("HERMES_TOKEN", token.UTF8String, 1);
     setenv("HERMES_DSID", dsid.UTF8String, 1);
     setenv("HERMES_STOREFRONT", storefront.UTF8String, 1);

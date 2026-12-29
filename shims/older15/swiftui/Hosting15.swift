@@ -220,23 +220,32 @@ extension ShareLink where PreviewImage == Never, PreviewIcon == Never {
 extension ShareLink where Label == EncoreSwiftUI16::DefaultShareLinkLabel {
     nonisolated public init(items: Data, subject: Text? = nil, message: Text? = nil, preview: @escaping (Data.Element) -> EncoreSwiftUI16::SharePreview<PreviewImage, PreviewIcon>) { self.init(encore: items, message, DefaultShareLinkLabel(title: shareTitle)) }
     nonisolated public init(_ titleKey: LocalizedStringKey, items: Data, subject: Text? = nil, message: Text? = nil, preview: @escaping (Data.Element) -> EncoreSwiftUI16::SharePreview<PreviewImage, PreviewIcon>) { self.init(encore: items, message, DefaultShareLinkLabel(title: Text(titleKey))) }
+    nonisolated public init(_ title: Text, items: Data, subject: Text? = nil, message: Text? = nil, preview: @escaping (Data.Element) -> EncoreSwiftUI16::SharePreview<PreviewImage, PreviewIcon>) { self.init(encore: items, message, DefaultShareLinkLabel(title: title)) }
     @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, items: Data, subject: Text? = nil, message: Text? = nil, preview: @escaping (Data.Element) -> EncoreSwiftUI16::SharePreview<PreviewImage, PreviewIcon>) { self.init(encore: items, message, DefaultShareLinkLabel(title: Text(title))) }
     nonisolated public init<I: Transferable>(item: I, subject: Text? = nil, message: Text? = nil, preview: EncoreSwiftUI16::SharePreview<PreviewImage, PreviewIcon>) where Data == CollectionOfOne<I> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: shareTitle)) }
     nonisolated public init<I: Transferable>(_ titleKey: LocalizedStringKey, item: I, subject: Text? = nil, message: Text? = nil, preview: EncoreSwiftUI16::SharePreview<PreviewImage, PreviewIcon>) where Data == CollectionOfOne<I> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: Text(titleKey))) }
+    nonisolated public init<I: Transferable>(_ title: Text, item: I, subject: Text? = nil, message: Text? = nil, preview: EncoreSwiftUI16::SharePreview<PreviewImage, PreviewIcon>) where Data == CollectionOfOne<I> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: title)) }
     @_disfavoredOverload nonisolated public init<S: StringProtocol, I: Transferable>(_ title: S, item: I, subject: Text? = nil, message: Text? = nil, preview: EncoreSwiftUI16::SharePreview<PreviewImage, PreviewIcon>) where Data == CollectionOfOne<I> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: Text(title))) }
 }
 extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Label == EncoreSwiftUI16::DefaultShareLinkLabel, Data.Element == URL {
     nonisolated public init(items: Data, subject: Text? = nil, message: Text? = nil) { self.init(encore: items, message, DefaultShareLinkLabel(title: shareTitle)) }
     nonisolated public init(_ titleKey: LocalizedStringKey, items: Data, subject: Text? = nil, message: Text? = nil) { self.init(encore: items, message, DefaultShareLinkLabel(title: Text(titleKey))) }
+    nonisolated public init(_ title: Text, items: Data, subject: Text? = nil, message: Text? = nil) { self.init(encore: items, message, DefaultShareLinkLabel(title: title)) }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, items: Data, subject: Text? = nil, message: Text? = nil) { self.init(encore: items, message, DefaultShareLinkLabel(title: Text(title))) }
 }
 extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Label == EncoreSwiftUI16::DefaultShareLinkLabel, Data.Element == String {
     nonisolated public init(items: Data, subject: Text? = nil, message: Text? = nil) { self.init(encore: items, message, DefaultShareLinkLabel(title: shareTitle)) }
+    nonisolated public init(_ titleKey: LocalizedStringKey, items: Data, subject: Text? = nil, message: Text? = nil) { self.init(encore: items, message, DefaultShareLinkLabel(title: Text(titleKey))) }
+    nonisolated public init(_ title: Text, items: Data, subject: Text? = nil, message: Text? = nil) { self.init(encore: items, message, DefaultShareLinkLabel(title: title)) }
+    @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, items: Data, subject: Text? = nil, message: Text? = nil) { self.init(encore: items, message, DefaultShareLinkLabel(title: Text(title))) }
 }
 extension ShareLink where PreviewImage == Never, PreviewIcon == Never, Label == EncoreSwiftUI16::DefaultShareLinkLabel {
     nonisolated public init(item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: shareTitle)) }
     nonisolated public init(item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: shareTitle)) }
     nonisolated public init(_ titleKey: LocalizedStringKey, item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: Text(titleKey))) }
+    nonisolated public init(_ title: Text, item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: title)) }
     nonisolated public init(_ titleKey: LocalizedStringKey, item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: Text(titleKey))) }
+    nonisolated public init(_ title: Text, item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: title)) }
     @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, item: URL, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<URL> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: Text(title))) }
     @_disfavoredOverload nonisolated public init<S: StringProtocol>(_ title: S, item: String, subject: Text? = nil, message: Text? = nil) where Data == CollectionOfOne<String> { self.init(encore: CollectionOfOne(item), message, DefaultShareLinkLabel(title: Text(title))) }
 }
