@@ -26,6 +26,7 @@ def main():
             ('update', ['update.py', '--old', old]), ('update-embed', ['update.py', '--old', old, '--embed'])]
     jobs = [('localization', ['localization.py']), ('waiting', ['waiting.py']), ('instructions', ['instructions.py']), ('metallib', ['parity_metallib.py'])]
     jobs.append(('firmware', ['firmware.py']))
+    jobs.append(('packages', ['packages.py']))
     jobs.append(('state', ['state.py']))
     jobs.append(('older processors', ['processor.py']))
     jobs.append(('iOS 15', ['system15.py']))

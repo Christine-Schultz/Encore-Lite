@@ -126,8 +126,10 @@ def host(jailbreak):
 
 
 def side_by_side(library):
-    """A copy that finds EncoreApps16 in its own folder, for the libraries that are copied into apps (rootless)."""
-    out = OUT / 'device/embedded' / library.name
+    """A copy that finds EncoreApps16 in its own folder, for the libraries that are copied into apps (rootless).
+
+    iOS 15's and iOS 16's have the same names, so each system has a folder: in 0.6.0 the later copy was packed for both."""
+    out = OUT / 'device/embedded' / ('15' if library.is_relative_to(ios15.BUILD) else '16') / library.name
     out.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy(library, out)
     if COMPAT in subprocess.check_output(['otool', '-L', library], text=True):

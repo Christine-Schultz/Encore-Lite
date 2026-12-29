@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / 'tweak/tests'))
 from parity_macho import APPS, COMPAT_LIB, DATA, TOOL, findings  # noqa: E402
 import rewrite_app as ra  # noqa: E402
 
-LIBRARIES = ROOT / 'build/tweak/device/embedded'
+LIBRARIES = ROOT / 'build/tweak/device/embedded/16'
 FOLDER = 'Frameworks/encore-lite'
 PROVIDED = {'EncoreApps16.dylib': '/usr/lib/EncoreApps16.dylib',
             **{n: '/usr/lib/swift/' + n for n in ('libswiftObservation.dylib', 'libswiftSynchronization.dylib', 'libswift_errno.dylib',
