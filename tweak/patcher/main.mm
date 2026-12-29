@@ -2376,6 +2376,7 @@ int main(int argc, char **argv) {
             if ([command isEqual:@"rewrite"] && argc >= 6) {
                 RewriteSettings settings = settingsFrom(args[4], args[5]); Findings found; NSString *tbds = nil, *embed = nil; bool again = false, moves = false;
                 for (int i = 6; i < argc; i++) {
+                    if ([args[i] isEqual:@"yes"]) continue;        // some of the tests give these three a value
                     if ([args[i] isEqual:@"--prefer-host"]) { settings.preferHostProviders = true; continue; }
                     if ([args[i] isEqual:@"--again"]) { again = true; continue; }
                     if ([args[i] isEqual:@"--relocate"]) { moves = true; continue; }

@@ -343,6 +343,7 @@ def compile_objects(work, modern=False, ios15=False):
         c('runtime/SmallEntries.s', clang + desk, False)
         c('runtime/TaskEntries.c', cdesk, False)
         sw('EncoreAsyncNext', ['runtime/AsyncNext.swift'], 'AsyncNext.o', None, desk, extra=checks_off)
+        sw('EncoreObservations', ['observation/Observations.swift'], 'Observations.o', 'Observation', extra=checks_off + noauto)
         sw('EncoreConcurrencyMore', ['runtime/ConcurrencyMore.swift', 'runtime/JobPriority.swift'], 'ConcurrencyMore.o', 'Swift', desk,
            extra=checks_off + ['-Xfrontend', '-enable-builtin-module'])
         def numbers():
