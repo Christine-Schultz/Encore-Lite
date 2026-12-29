@@ -92,6 +92,7 @@ def _remove(path):
 def patch_ipa(ipa_path, output, libraries_dir=None, compat_lib=None,
               catalog=None, tbds=None, forced=None, target_ios='16.6.1',
               signer_name='auto', allow_unknown=False, allow_skipped=False,
+              hook_entitlements=False,
               drop_unknown_extensions=False, report_path=None):
     report = {'ipa': os.path.abspath(ipa_path), 'output': os.path.abspath(output),
               'target_ios': target_ios, 'files': [], 'embedded': [],
@@ -301,10 +302,13 @@ def patch_ipa(ipa_path, output, libraries_dir=None, compat_lib=None,
                 referenced |= moved
                 if install_name == embedder.COMPAT:
                     data = macho_info.redirect_runtime(data, own=True)
-                    hook_src = os.path.join(libraries_dir, embedder.HOOK_LIB)
-                    if os.path.isfile(hook_src):
+                    hook_name = next(
+                        (h for h in embedder.HOOK_LIBS
+                         if os.path.isfile(os.path.join(libraries_dir, h))),
+                        None)
+                    if hook_name:
                         hooked = macho_info.add_load_dylib(
-                            data, '@loader_path/' + embedder.HOOK_LIB)
+                            data, '@loader_path/' + hook_name)
                         if hooked is None:
                             report['warnings'].append(
                                 'no header room in EncoreApps16 for the '
@@ -316,12 +320,12 @@ def patch_ipa(ipa_path, output, libraries_dir=None, compat_lib=None,
                     f.write(data)
                 os.chmod(dest, 0o755)
                 report['embedded'].append('Frameworks/e/' + filename)
-        for extra in embedder.EXTRA_EMBEDDED + (embedder.HOOK_LIB,):
+        for extra in embedder.EXTRA_EMBEDDED + embedder.HOOK_LIBS:
             source = os.path.join(libraries_dir, extra)
             if os.path.isfile(source):
                 shutil.copy2(source, os.path.join(embedded_dir, extra))
                 report['embedded'].append('Frameworks/e/' + extra)
-            else:
+            elif extra in embedder.EXTRA_EMBEDDED:
                 report['warnings'].append(
                     '%s not supplied; embedded without it' % extra)
 
@@ -342,7 +346,8 @@ def patch_ipa(ipa_path, output, libraries_dir=None, compat_lib=None,
                     'no signer found (need codesign on macOS or ldid). '
                     'Pass --signer none to produce an unsigned IPA for '
                     'structural inspection only.', report)
-            report['signing'] = signer.sign_app(app, chosen)
+            report['signing'] = signer.sign_app(
+                app, chosen, hook_entitlements=hook_entitlements)
 
         ipa_mod.pack_ipa(tmp, output)
     report['embedded'].sort()

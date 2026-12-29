@@ -70,7 +70,15 @@ def _bundle_executable(bundle):
     return None
 
 
-def sign_app(app, signer):
+HOOK_ENTITLEMENTS = {
+    'dynamic-codesigning': True,
+    'get-task-allow': True,
+    'com.apple.private.security.no-sandbox': True,
+    'com.apple.private.skip-library-validation': True,
+}
+
+
+def sign_app(app, signer, hook_entitlements=False):
     """Sign every Mach-O, then nested bundles bottom-up, then the .app.
 
     Entitlements are read from each binary before anything is signed, since
@@ -80,7 +88,11 @@ def sign_app(app, signer):
     entitlements = {}
     for path in _macho_files(app):
         with open(path, 'rb') as f:
-            entitlements[path] = macho_info.plain_entitlements(f.read())
+            data = f.read()
+        ents = macho_info.plain_entitlements(data)
+        if hook_entitlements and macho_info.is_executable(data):
+            ents = dict(ents or {}, **HOOK_ENTITLEMENTS)
+        entitlements[path] = ents
     signed = []
     for path in sorted(entitlements, key=lambda p: -p.count(os.sep)):
         sign_file(path, entitlements[path], signer)

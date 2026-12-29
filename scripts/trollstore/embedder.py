@@ -28,7 +28,8 @@ EXTRA_EMBEDDED = ('EncoreUIKit16.dylib',)
 # libraries dir it is embedded beside EncoreApps16, which gains an
 # LC_LOAD_DYLIB for it so its MSHookFunction is loaded before Encore's
 # constructors look it up via dlsym(RTLD_DEFAULT).
-HOOK_LIB = 'libEncoreGOTHook.dylib'
+HOOK_LIBS = ('libEncoreInlineHook.dylib', 'libEncoreGOTHook.dylib')
+HOOK_LIB = HOOK_LIBS[-1]
 
 
 def _up(rel):

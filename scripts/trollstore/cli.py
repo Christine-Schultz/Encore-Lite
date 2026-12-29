@@ -49,6 +49,9 @@ def main(argv=None):
     p.add_argument('--drop-unknown-extensions', action='store_true',
                    help='remove extensions whose point iOS 16 does not know')
     p.add_argument('--report', help='write the patch report JSON here')
+    p.add_argument('--hook-entitlements', action='store_true',
+                   help='add dynamic-codesigning etc. to executables '
+                        '(inline-hook experiment; needs a real signer)')
 
     p = sub.add_parser('verify', help='structurally verify a patched IPA')
     p.add_argument('--ipa', required=True)
@@ -75,7 +78,8 @@ def main(argv=None):
                 args.ipa, args.output, libraries_dir=args.libraries,
                 compat_lib=args.compat_lib, catalog=args.catalog, tbds=args.tbds,
                 forced=args.forced, target_ios=args.target_ios,
-                signer_name=args.signer, allow_unknown=args.allow_unknown,
+                signer_name=args.signer, hook_entitlements=args.hook_entitlements,
+                allow_unknown=args.allow_unknown,
                 allow_skipped=args.allow_skipped,
                 drop_unknown_extensions=args.drop_unknown_extensions,
                 report_path=args.report)
