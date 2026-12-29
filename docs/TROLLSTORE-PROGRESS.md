@@ -72,6 +72,10 @@ NOT VERIFIED, mitigated by not modifying any existing file.
 ## Next steps (on the Apple Silicon Mac, then device)
 
 ```sh
+# 0. No iOS 16 dyld cache yet? Fetch the upstream one (iPhone X, 16.7.16
+#    20H392, arm64) from Apple's IPSW into build/ios16-cache/:
+brew install blacktop/tap/ipsw
+sh scripts/trollstore/fetch_ios16_cache.sh
 # 1. Build the compat library (needs iOS 16 dyld cache + numbered subcaches)
 python3 scripts/build_lite.py --cache /path/to/dyld_shared_cache_arm64
 ls -l build/mobile/EncoreApps16.dylib
