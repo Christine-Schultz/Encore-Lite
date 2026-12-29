@@ -19,10 +19,6 @@ final class EncoreToolbarBox<Base: ToolbarContent>: EncoreToolbarContentBase {
     }
 }
 
-final class EncoreToolbarNothing: EncoreToolbarContentBase {
-    override func make(_ content: _GraphValue<EncoreToolbarItemsContent>, _ inputs: _GraphInputs, _ resolved: inout _ToolbarItemList) {}
-}
-
 private struct EncoreToolbarKey<Base: ToolbarContent>: Hashable {}
 
 @frozen public struct EncoreToolbarItemsContent: CustomizableToolbarContent {

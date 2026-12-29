@@ -31,7 +31,7 @@ extension EncoreToolbarOptional: ToolbarContent where Wrapped: ToolbarContent {
     public typealias Body = EncoreToolbarItemsContent
     public var body: Body {
         if case .some(let content) = self { return EncoreToolbarItemsContent(content) }
-        return EncoreToolbarItemsContent(storage: EncoreToolbarNothing())
+        return EncoreToolbarItemsContent(ToolbarItemGroup { EmptyView() })       // iOS 15 wants a list, if an empty one
     }
 }
 extension EncoreToolbarOptional: CustomizableToolbarContent where Wrapped: CustomizableToolbarContent {}
