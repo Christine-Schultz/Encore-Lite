@@ -24,6 +24,11 @@ COMPAT = '/usr/lib/EncoreApps16.dylib'
 EMBEDDED_DIR = 'Frameworks/e'
 # Also embedded by the export path when supplied; not a system replacement.
 EXTRA_EMBEDDED = ('EncoreUIKit16.dylib',)
+# GOT-rebinding MSHookFunction provider (gothook.c). When supplied in the
+# libraries dir it is embedded beside EncoreApps16, which gains an
+# LC_LOAD_DYLIB for it so its MSHookFunction is loaded before Encore's
+# constructors look it up via dlsym(RTLD_DEFAULT).
+HOOK_LIB = 'libEncoreGOTHook.dylib'
 
 
 def _up(rel):

@@ -402,3 +402,29 @@ def plain_entitlements(data):
     for key in JAILBREAK_ENTITLEMENTS:
         entitlements.pop(key, None)
     return entitlements
+
+
+def add_load_dylib(data, path):
+    """Append an LC_LOAD_DYLIB for path in header slack.
+
+    Returns new bytes, or None when already present / no room.
+    """
+    if magic_of(data) != MH_MAGIC_64:
+        return None
+    for cmd, cmdsize, off in load_commands(data):
+        if cmd in macho.DYLIB_CMDS and _lc_string(data, off, cmdsize) == path:
+            return None
+    enc = path.encode() + b'\0'
+    cmdsize = (24 + len(enc) + 7) & ~7
+    old_end = 32 + struct.unpack_from('<I', data, 20)[0]
+    if old_end + cmdsize > header_room(data):
+        return None
+    out = bytearray(data)
+    block = bytearray(cmdsize)
+    # LC_LOAD_DYLIB, cmdsize, name offset, timestamp, current/compat version
+    struct.pack_into('<IIIIII', block, 0, 0xc, cmdsize, 24, 2, 0, 0)
+    block[24:24 + len(enc)] = enc
+    out[old_end:old_end + cmdsize] = block
+    struct.pack_into('<I', out, 16, struct.unpack_from('<I', data, 16)[0] + 1)
+    struct.pack_into('<I', out, 20, struct.unpack_from('<I', data, 20)[0] + cmdsize)
+    return bytes(out)

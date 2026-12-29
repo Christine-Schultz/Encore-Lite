@@ -301,20 +301,29 @@ def patch_ipa(ipa_path, output, libraries_dir=None, compat_lib=None,
                 referenced |= moved
                 if install_name == embedder.COMPAT:
                     data = macho_info.redirect_runtime(data, own=True)
+                    hook_src = os.path.join(libraries_dir, embedder.HOOK_LIB)
+                    if os.path.isfile(hook_src):
+                        hooked = macho_info.add_load_dylib(
+                            data, '@loader_path/' + embedder.HOOK_LIB)
+                        if hooked is None:
+                            report['warnings'].append(
+                                'no header room in EncoreApps16 for the '
+                                'GOT hook load command; hooks unavailable')
+                        else:
+                            data = hooked
                 dest = os.path.join(embedded_dir, filename)
                 with open(dest, 'wb') as f:
                     f.write(data)
                 os.chmod(dest, 0o755)
                 report['embedded'].append('Frameworks/e/' + filename)
-        for extra in embedder.EXTRA_EMBEDDED:
+        for extra in embedder.EXTRA_EMBEDDED + (embedder.HOOK_LIB,):
             source = os.path.join(libraries_dir, extra)
             if os.path.isfile(source):
                 shutil.copy2(source, os.path.join(embedded_dir, extra))
                 report['embedded'].append('Frameworks/e/' + extra)
             else:
                 report['warnings'].append(
-                    '%s not supplied; apps that need the UIKit plug-in will '
-                    'lack it (the on-device export always embeds it)' % extra)
+                    '%s not supplied; embedded without it' % extra)
 
         _lower_minimum(app, target_ios, report)
         for ext in analysis['extensions']:
