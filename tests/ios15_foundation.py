@@ -128,7 +128,7 @@ class UrlTrialTests(unittest.TestCase):
 
     def test_ios15_swiftui_aliases(self):
         root = Path(__file__).resolve().parents[1]
-        aliases = (root / 'shims/missing/swiftui/aliases15.txt').read_text()
+        aliases = (root / 'shims/older15/missing/aliases15.txt').read_text()
         self.assertIn('_$s7SwiftUI17EnvironmentValuesV4tintAA13AnyShapeStyleVSgvg', aliases)
         self.assertIn('_$s7SwiftUI21ToolbarContentBuilderV11buildEither5first', aliases)
         build = (root / 'scripts/build_missing.py').read_text()
@@ -140,13 +140,13 @@ class UrlTrialTests(unittest.TestCase):
         self.assertIn('_$s7SwiftUI15NavigationStackVMa', forced)
         thunks = (root / 'shims/older15/runtime/ObjCRetainThunks.s').read_text()
         self.assertIn('_objc_retain_x11:', thunks)
-        bridge = (root / 'shims/missing/swiftui/Ios15ToolbarBridge.swift').read_text()
+        bridge = (root / 'shims/older15/missing/Ios15ToolbarBridge.swift').read_text()
         self.assertIn('Base._makeContent', bridge)
         self.assertNotIn('HStack', bridge)
         cover = '_$s7SwiftUI4ViewPAAE15fullScreenCover4item9onDismiss7contentQrAA7BindingVyqd__SgG_yycSgqd_0_qd__cts12IdentifiableRd__AaBRd_0_r0_lF'
         self.assertIn(cover, forced)
         self.assertIn(cover + 'QOMQ', forced)
-        ios16 = (root / 'shims/missing/swiftui/Ios16.swift').read_text()
+        ios16 = (root / 'shims/older15/missing/Ios16.swift').read_text()
         self.assertIn('EncoreDeferredFullScreenCover', ios16)
         self.assertIn('final class EncoreNavigationRegistry', ios16)
         self.assertIn('encoreNavigationBuildStack.last?.register', ios16)

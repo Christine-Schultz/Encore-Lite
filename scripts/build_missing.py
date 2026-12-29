@@ -249,7 +249,7 @@ def compile_objects(work, modern=False, ios15=False):
                            'TextLayout', 'Modifiers', 'SymbolEffects', 'Tabs', 'CustomAnimations', 'SmallTypes', 'Unavailable', 'Mesh', 'Rest', 'Conformances', 'Paths', 'SmallValues', 'Transactions', 'TimeText', 'MoreValues', 'MoreAPI', 'Later', 'AnimatorModifiers',
                            'GestureRepresentable']
         if ios15:
-            swiftui_sources += ['Ios16', 'Ios15ToolbarBridge', 'Ios15OverlayPreference', 'Ios15GeometryAction', 'Ios15Presentation']
+            swiftui_sources += ['../../older15/missing/' + n for n in ('Ios16', 'Ios15ToolbarBridge', 'Ios15OverlayPreference', 'Ios15GeometryAction', 'Ios15Presentation')]
         sw('EncoreSwiftUIMissing', ['swiftui/%s.swift' % n for n in swiftui_sources], 'swiftui.o', 'SwiftUI')
         if ios15:
             # What SwiftUI itself got with iOS 16, in a module of its own: layouts, navigation, sheets, text.
@@ -277,7 +277,7 @@ def compile_objects(work, modern=False, ios15=False):
             def conditional_conformance():
                 asm = 'ios16-conditional.s'
                 run(swift + cat + ['-module-name', 'EncoreIos16Toolbar', '-emit-assembly',
-                                   SRC / 'swiftui/Ios15ToolbarBridge.swift', SRC / 'swiftui/Ios16Conditional.swift', '-o', asm])
+                                   SRC / '../older15/missing/Ios15ToolbarBridge.swift', SRC / '../older15/missing/Ios16Conditional.swift', '-o', asm])
                 text = (work / asm).read_text()
                 labels = re.findall(r'^(_\$s\w+Mc):$', text, re.M)
                 demangled = subprocess.run(['xcrun', 'swift-demangle'], input='\n'.join(labels),
@@ -388,7 +388,7 @@ def compile_objects(work, modern=False, ios15=False):
         c('swiftui/UIKitGaps.m')
         alias_lines = (SRC / 'swiftui/aliases.txt').read_text().splitlines()
         if ios15:
-            alias_lines += (SRC / 'swiftui/aliases15.txt').read_text().splitlines()
+            alias_lines += (SRC / '../older15/missing/aliases15.txt').read_text().splitlines()
         (work / 'swiftui-aliases.s').write_text(''.join(
             '.globl %s\n.set %s, %s\n' % (t, t, s) for t, s in
             (line.split() for line in alias_lines

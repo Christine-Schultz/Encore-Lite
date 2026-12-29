@@ -252,9 +252,14 @@ def main():
         if plain == text: return path
         path = OUT / ('plain_' + s.replace('/', '_')); path.write_text(plain + '\nfileprivate typealias EncorePlainState = SwiftUI.State\n'); return path
     def edited(s):
-        if s not in DEDUPED and s not in EDITS: return SHIMS / s
-        module, home = next((n.split('@')[0], a) for n, ss, a, _ in MODULES + SALVAGED if s in ss)
-        path = OUT / ('deduped_' + s.replace('/', '_')); text = without_dups((SHIMS / s).read_text(), module, home, DEDUPED.get(s, ()))
+        text = (SHIMS / s).read_text()
+        # EncoreDTS is a stand-in for the module with the resources of an app, which iOS 17 has.
+        plain = text.replace('import EncoreDTS', 'import DeveloperToolsSupport').replace('EncoreDTS.', '')
+        if s not in DEDUPED and s not in EDITS and plain == text: return SHIMS / s
+        path = OUT / ('deduped_' + s.replace('/', '_')); text = plain
+        if s in DEDUPED or s in EDITS:
+            module, home = next((n.split('@')[0], a) for n, ss, a, _ in MODULES + SALVAGED if s in ss)
+            text = without_dups(text, module, home, DEDUPED.get(s, ()))
         for pattern, replacement in EDITS.get(s, ()):
             text, times = re.subn(pattern, replacement, text)
             if not times: sys.exit('%s: nothing to replace: %s' % (s, pattern))
