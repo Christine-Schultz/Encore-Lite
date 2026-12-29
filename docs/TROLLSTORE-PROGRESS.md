@@ -14,9 +14,9 @@ No macOS, no Xcode, no iOS 16 dyld shared cache, no iOS device, no
 |---|---|
 | 0 Source audit + plan | Done: `docs/TROLLSTORE-IMPLEMENTATION-PLAN.md` |
 | 1 Build EncoreApps16 | Done on user's Apple Silicon Mac (macOS 27.3.1) 2026-12-29: EncoreApps16.dylib arm64 14 MB, 2064 iOS 16 .tbd stubs, pipeline tests OK on Mac; SDK16.tsv, _cache_images.txt and the other provided libraries were not in that handoff — mac_collect.sh now builds/collects them, re-run pending |
-| 2 IPA Analyzer | Implemented + synthetic tests pass; real IPA NOT VERIFIED |
+| 2 IPA Analyzer | Real IPA analyzed 2026-12-29: com.facebook.hatch v21.0, MinimumOS 18.0, decrypted, 9 Mach-O (2 Watch fat, dropped), 10430 system imports: 8147 available on iOS 16, 799 implemented by EncoreApps16, 314 missing/unimplemented, 1163 unknown |
 | 3 Missing-API detection (static) | Implemented + synthetic tests pass; real catalog/.tbd + real IPA NOT VERIFIED |
-| 4 TrollStore IPA rewriter | Implemented + synthetic tests pass; real app NOT VERIFIED |
+| 4 TrollStore IPA rewriter | Real IPA patched 2026-12-29: 7 Mach-O rewritten, 5 libraries embedded in Frameworks/e, MinimumOS 18.0 -> 16.6.1, structural verify OK; output unsigned (Linux, no codesign/ldid); libswiftObservation/errno/stdio/signal shims rebuilt locally with ld64.lld as re-export dylibs (Mac build of Observation failed on missing libSystem.B.dylib.tbd); unknown extension point com.apple.contact.provider.extension kept with warning |
 | 5 TrollStore signing/install | Signing implemented (codesign/ldid); install NOT VERIFIED |
 | 6 Real app on iOS 16.6.1 | NOT VERIFIED — no device |
 | 7 Docs + CLI + tests | Docs and CLI done; device sections pending phase 5/6 |

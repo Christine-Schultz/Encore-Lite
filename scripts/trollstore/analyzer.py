@@ -115,10 +115,13 @@ def analyze_app(app_path):
             report['machos'].append(described)
 
     report['machos'].sort(key=lambda m: m['path'])
-    encrypted = [m['path'] for m in report['machos'] if m.get('cryptid')]
-    unsupported = [m['path'] for m in report['machos']
+    # Watch payloads are dropped by the patcher, so their (fat, arm64_32)
+    # binaries never block analysis or patching.
+    kept = [m for m in report['machos'] if m['role'] != 'watch']
+    encrypted = [m['path'] for m in kept if m.get('cryptid')]
+    unsupported = [m['path'] for m in kept
                    if m['kind'] != 'thin' or m.get('cputype') != hex(macho_info.CPU_TYPE_ARM64)]
-    classic = [m['path'] for m in report['machos']
+    classic = [m['path'] for m in kept
                if m['kind'] == 'thin' and not m.get('chained_fixups')]
     report['summary'] = {
         'macho_count': len(report['machos']),
