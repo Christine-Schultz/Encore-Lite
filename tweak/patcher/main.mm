@@ -4,8 +4,8 @@
 //   encore-patch patch <bundle id>     decrypt, rewrite, sign and replace an installed app (its originals are kept)
 //   encore-patch restore <bundle id>   put the App Store files back, and leave the app alone until it is patched by hand
 //   encore-patch restore-all           the same for every patched app, without the second part (package removal)
-//   encore-patch auto                  patch every app that needs it and is as the App Store delivered it, and bring the ones an
-//                                      older version of this package patched up to date
+//   encore-patch auto                  patch the apps that were installed since this package and need it, and those that lost their patch in
+//                                      an update, and bring the ones an older version of this package patched up to date
 //
 // For tests (tweak/tests):
 //   encore-patch rewrite <app> <out> <data folder> <compat library> [--tbds <folder> --findings <tsv> --embed <libraries folder>
@@ -19,6 +19,7 @@
 #import "../Localization.h"
 #import "../AppleApps.h"
 #import "../Capabilities.h"
+#import "../PatchedApps.h"
 #import "../../shims/common/SystemVersion.h"
 #import <CommonCrypto/CommonDigest.h>
 #import <UserNotifications/UserNotifications.h>
@@ -130,6 +131,7 @@ static NSString *sEmbedded = kEmbedded;                                    // wh
 static NSString *const kMarkers = @"encore27/show-jailbreak";              // next to EncoreApps16 (shims/mobile/JailbreakHiding.m)
 static NSString *const kWork = onPhone(@"/private/var/tmp");
 static NSString *const kApps = onPhone(@"/var/containers/Bundle/Application");
+static NSString *const kPatchedList = jailbreakPath(EL_PATCHED_FILE);      // read by EncoreInstaller in appstored, and others: PatchedApps.h
 static NSString *const kLaunchState = onPhone(@"/private/var/tmp/encore-launch.plist");    // read by EncoreLaunch in SpringBoard: launch/Waiting.h
 // The control app (tweak/app/EncoreLite.m) asks for something by leaving a file here, named after the app (serveRequests). launchd
 // starts this program when one appears.
@@ -1556,13 +1558,25 @@ static bool outdated(const App &a, NSDictionary *record) {
 // How failures.plist names the update of a patched app.
 static NSString *updateOf(const App &a, NSString *adapter) { return [NSString stringWithFormat:@"%@ %@", buildOf(a), adapter]; }
 
-// What the control app shows. `state`: waiting, restored, failed, patched, outdated (patched by a version
+// The apps that were here already: on the phone when Encore Lite looked for the first time, or installed since for this iOS. They are not patched by
+// themselves, whatever the App Store makes of them later, only when the user asks for it. By identifier, with 1 for one that needs a newer iOS, and 2 for one
+// that runs here and that the user picked ("want"): the App Store may update it to a version for a newer iOS, and then it is patched. What is patched
+// is not one of them.
+enum { HereRuns = 0, HereNeedsNewer = 1, HerePicked = 2 };
+static std::mutex sHereLock;                // for changing it
+static NSDictionary *hereAlready() { return [NSDictionary dictionaryWithContentsOfFile:statePath(@"here.plist")]; }
+// Whether an update of this app is patched without a question, as a new app is. One with a mark was installed by the control app, which said so.
+static bool byItself(const App &a, NSDictionary *here) {
+    return recordOf(a.identifier) || a.waits || [here[a.identifier] intValue] == HerePicked || ((a.needsNewer || a.decrypted) && here && !here[a.identifier]);
+}
+
+// What the control app shows. `state`: waiting, restored (or here already), failed, patched, outdated (patched by a version
 // that did it differently or had other libraries; with a `reason` if the update failed), elsewhere, changed or unreadable.
 // Always about what is installed now, and by one thread at a time (NewApps): an older list must not replace a newer one.
 static void report() {
     static std::mutex one; std::lock_guard<std::mutex> lock(one);
     NSArray *skipped = [NSArray arrayWithContentsOfFile:statePath(@"skip.plist")];
-    NSDictionary *failures = [NSDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")];
+    NSDictionary *failures = [NSDictionary dictionaryWithContentsOfFile:statePath(@"failures.plist")], *here = hereAlready();
     NSMutableArray *out = [NSMutableArray array];
     for (auto &a : installedApps()) @autoreleasepool {
         const bool runs = a.fits && !a.decrypted;       // shown, or it would seem to be missing
@@ -1578,7 +1592,7 @@ static void report() {
         if (runs) state = @"runs";
         else if (c == Patched) state = old ? @"outdated" : ours ? @"patched" : @"elsewhere";
         else if (c == Foreign) state = @"changed";
-        else if (c == Store) state = [skipped containsObject:a.identifier] ? @"restored" : failed ? @"failed" : @"waiting";
+        else if (c == Store) state = [skipped containsObject:a.identifier] ? @"restored" : failed ? @"failed" : byItself(a, here) ? @"waiting" : @"restored";
         NSMutableDictionary *entry = [@{@"id": a.identifier, @"name": a.name, @"minimum": a.minimum, @"state": state, @"restorable": @(ours && c != Store && !record[@"discarded"]),
                                         @"kept": @(keptBytes(a.identifier))} mutableCopy];
         if (kEmbeds && ours && [record[@"embedded"] count]) entry[@"libraries"] = @YES;          // "libraries" can be asked for
@@ -1593,20 +1607,30 @@ static void report() {
 
 // Tells EncoreStore which apps need nothing more ("settled"), and EncoreLaunch which ones not to hold back, although they are as the App Store delivered them: those the user restored, and
 // those that failed `tries` times, with the reason. Paths, because an update of an app has another one and is new again.
+// Also those that were here already (look). And tells EncoreInstaller which apps are patched by themselves ("patched"): only for those does the App
+// Store get to see a newer iOS when it looks for updates.
 static void publish(const std::vector<App> &apps, NSArray *skipped, NSDictionary *failures, int tries) {
+    NSDictionary *here = hereAlready(); NSMutableArray *patched = [NSMutableArray array];
     NSMutableArray *left = [NSMutableArray array], *waits = [NSMutableArray array], *settled = [NSMutableArray array]; NSMutableDictionary *failed = [NSMutableDictionary dictionary], *names = [NSMutableDictionary dictionary];
     for (auto &a : apps) {
         names[a.identifier] = a.name;
         if (a.hidden) [waits addObject:a.path];
         const Condition condition = conditionOf(a);             // unreadable: it is still arriving
         if (!a.waits && condition != Unreadable && (!a.needsNewer || condition != Store)) [settled addObject:a.path];
-        NSDictionary *failure = failures[a.identifier];
+        NSDictionary *failure = failures[a.identifier]; const bool ours = byItself(a, here);
+        if (ours && ![skipped containsObject:a.identifier]) [patched addObject:a.identifier];
         if ([skipped containsObject:a.identifier]) [left addObject:a.path];
         else if ([failure[@"build"] isEqual:buildOf(a)] && [failure[@"tries"] intValue] >= tries) { [left addObject:a.path]; failed[a.path] = text(failure[@"reason"]); }
+        else if (!ours && (a.needsNewer || a.decrypted)) [left addObject:a.path];
     }
     [@{@"left": left, @"failed": failed, @"waits": waits, @"settled": [settled arrayByAddingObjectsFromArray:left]} writeToFile:kLaunchState atomically:YES];
     chmod(kLaunchState.fileSystemRepresentation, 0644);
     notify_post("dev.px86.encore-lite.waiting");           // EncoreLaunch: which icons show the ring
+    if (![[NSArray arrayWithContentsOfFile:kPatchedList] isEqual:patched]) {
+        makeFolder(kPatchedList.stringByDeletingLastPathComponent);
+        if ([patched writeToFile:kPatchedList atomically:YES]) chmod(kPatchedList.fileSystemRepresentation, 0644);
+        else say(@"%@ cannot be written: %s", kPatchedList, strerror(errno));
+    }
     [names writeToFile:statePath(@"names.plist") atomically:YES];       // of what is installed, for the list in the control app
     for (NSString *name in @[@"names.plist", @"failures.plist", @"skip.plist", @"versions.plist"]) share(name);
     report();
@@ -1711,11 +1735,25 @@ static int one(NSString *identifier, NSString *what, NSString *reason) {
 // Changes when an app arrives, is updated or goes.
 static struct timespec appsChanged() { struct stat st; return stat(kApps.fileSystemRepresentation, &st) ? timespec{} : st.st_mtimespec; }
 
+static bool pick(NSString *identifier, bool picked) {
+    std::lock_guard<std::mutex> lock(sHereLock);
+    NSMutableDictionary *here = [hereAlready() mutableCopy];
+    if (!here || (!picked && [here[identifier] intValue] != HerePicked)) return false;
+    here[identifier] = @(picked ? HerePicked : HereRuns);
+    tell(@"here.plist", here);
+    return true;
+}
 static void setSkipped(NSString *identifier, bool skipped) {
+    if (skipped) pick(identifier, false);
     NSString *path = statePath(@"skip.plist");
     NSMutableArray *list = [NSMutableArray arrayWithContentsOfFile:path] ?: [NSMutableArray array];
     [list removeObject:identifier]; if (skipped) [list addObject:identifier];
     makeFolder(kState); [list writeToFile:path atomically:YES];
+    if (!skipped) {                         // asked for: from now on it is treated as a new one, also if this try is cut off
+        std::lock_guard<std::mutex> lock(sHereLock);
+        NSMutableDictionary *here = [hereAlready() mutableCopy];
+        if (here[identifier]) { [here removeObjectForKey:identifier]; tell(@"here.plist", here); }
+    }
     publishNow();
 }
 
@@ -1739,7 +1777,7 @@ static void clearLogs() {
 }
 
 // The control app asks by leaving a file in kChoices, named after the app, that says "adapt" (patch it, or update its patch), "leave"
-// (as the App Store delivers it, from now on), "discard" (the kept files) or "libraries" (copy ours into it again). Or one that says
+// (as the App Store delivers it, from now on), "discard" (the kept files), "libraries" (copy ours into it again), "want" (HerePicked) or "unwant". Or one that says
 // "clear-logs", or "clean", for what a run that was cut off left in kWork: automaticPass has just removed that when it gets here.
 // Anyone may write there, so whatever is in it is only a wish: nothing else can be asked for, and only for installed apps.
 // While this file is there, an app that is patched already is only updated when that is asked for. The control app makes and removes
@@ -1796,6 +1834,14 @@ static NSString *serve(NSString *identifier, NSString *action) {
         say(@"%@: left alone from now on", a.name);
         return nil;
     }
+    if ([action isEqual:@"want"]) {
+        if (a.needsNewer || conditionOf(a) != Store) fail(@"%@ does not run without a patch", a.name);
+        setSkipped(identifier, false);
+        if (!pick(identifier, true)) fail(@"cannot write the list");
+        say(@"%@: may be updated to a version for a newer iOS, and is patched then", a.name);
+        return nil;
+    }
+    if ([action isEqual:@"unwant"]) { pick(identifier, false); return nil; }
     if ([action isEqual:@"export"]) {
         NSString *file = separately(a, @"export");
         notify(identifier, [NSString stringWithFormat:ELText(@"%@ is exported", @"“%@”已导出"), a.name], ELText(@"Open Encore Lite to share the IPA.", @"打开 Encore Lite 即可分享 IPA。"));
@@ -1846,7 +1892,7 @@ static bool serveRequests() {
     for (NSString *identifier in requests()) @autoreleasepool {
         NSString *action = requestFor(identifier);
         remove([kChoices stringByAppendingPathComponent:identifier]);       // first, so that a request that ends badly is not repeated
-        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"export", @"stop"] containsObject:action]) continue;
+        if (![@[@"adapt", @"leave", @"discard", @"clean", @"libraries", @"clear-logs", @"export", @"stop", @"want", @"unwant"] containsObject:action]) continue;
         say(@"%@: asked for: %@", identifier, action);
         NSString *error = @"", *file = nil; any = true;
         try { file = serve(identifier, action); } catch (const Stopped &) { publishNow(); continue; } catch (const std::exception &e) { error = @(e.what()) ?: @"unknown error"; say(@"%@: %@", identifier, error); }
@@ -1869,9 +1915,9 @@ static void noteVersions() {
         NSString *shown = text(infoOf(a.path)[@"CFBundleShortVersionString"]); if (!shown.length) shown = a.version;
         if (!shown.length) continue;
         const bool same = [before[@"version"] isEqual:shown] && [before[@"build"] isEqual:a.version];
-        if (same && before[@"store"]) continue;
+        if (same && before[@"store"] && known[@"front"]) continue;
         NSDictionary *metadata = [NSDictionary dictionaryWithContentsOfFile:[a.path.stringByDeletingLastPathComponent stringByAppendingPathComponent:@"iTunesMetadata.plist"]];
-        id store = metadata[@"softwareVersionExternalIdentifier"], track = metadata[@"itemId"];
+        id store = metadata[@"softwareVersionExternalIdentifier"], track = metadata[@"itemId"], front = metadata[@"s"];       // the last: which country's App Store
         if (same && !store) continue;
         NSMutableDictionary *now = [@{@"version": shown, @"build": a.version, @"minimum": a.minimum} mutableCopy];
         if (store) now[@"store"] = [NSString stringWithFormat:@"%@", store];
@@ -1883,6 +1929,7 @@ static void noteVersions() {
             say(@"%@ was %@, now it is %@", a.name, before[@"version"], shown);
         }
         entry[@"now"] = now; entry[@"name"] = a.name; if (track) entry[@"track"] = [NSString stringWithFormat:@"%@", track];
+        if (front) entry[@"front"] = [NSString stringWithFormat:@"%@", front];
         all[a.identifier] = entry;
     }
     if (![all isEqual:old]) tell(file, all);
@@ -1908,8 +1955,44 @@ static Folders appFolders(bool &arriving) {
     return out;
 }
 
-// Patches what the App Store installed or updated since the last run. An app that fails is tried again on later runs
-// (the phone may have been locked), three times for each version.
+// Keeps here.plist (hereAlready). Without it this is the first look, after an installation or the update from a version without it, and all apps were
+// here already. An app is gone when two looks, some seconds apart, do not find its program: while the App Store replaces one it can be missing for a
+// moment. If it comes back later it was installed again, and is new: after "Delete App", and after "Offload App" too, because the App Store then
+// brings the version for the newer iOS.
+static void look() {
+    std::lock_guard<std::mutex> lock(sHereLock);
+    static std::map<std::string, time_t> missing;
+    NSDictionary *old = hereAlready(), *working = old ? nil : [NSDictionary dictionaryWithContentsOfFile:statePath(@"working.plist")];
+    NSMutableDictionary *here = [old mutableCopy] ?: [NSMutableDictionary dictionary]; NSCountedSet *present = [NSCountedSet set]; const auto apps = installedApps();
+    if (apps.empty() && ![NSFileManager.defaultManager contentsOfDirectoryAtPath:kApps error:nil]) return;
+    auto arrived = [](const App &a) { return !access([a.path stringByAppendingPathComponent:a.executable].fileSystemRepresentation, F_OK); };
+    for (auto &a : apps) if (arrived(a)) [present addObject:a.identifier];
+    for (auto &a : apps) @autoreleasepool {
+        if ([present countForObject:a.identifier] != 1 || !arrived(a)) continue;        // one is just replacing the other, or it is on its way
+        NSNumber *before = here[a.identifier];
+        if (recordOf(a.identifier) || conditionOf(a) == Patched) { [here removeObjectForKey:a.identifier]; continue; }
+        // The update of this package ended its first patch.
+        if (!old && [working[@"id"] isEqual:a.identifier] && ![working[@"keeps"] boolValue]) continue;
+        if (before.intValue == HerePicked) { if (a.needsNewer) [here removeObjectForKey:a.identifier]; continue; }      // it came: new from now on
+        if (old && !before && (a.needsNewer || a.decrypted)) continue;                  // new
+        here[a.identifier] = @(a.needsNewer);
+        if (!before || before.boolValue || !a.needsNewer || a.waits) continue;
+        say(@"%@ needs a newer iOS since it was updated, and was here before Encore Lite: it is patched when that is asked for", a.name);
+        notify(a.identifier, [NSString stringWithFormat:ELText(@"%@ needs a patch now", @"“%@”现在需要打补丁"), a.name],
+               ELText(@"It was updated to a version for a newer iOS. Open Encore Lite to patch it.", @"它已更新到需要更高版本 iOS 的版本。请打开 Encore Lite 为它打补丁。"));
+    }
+    bool arriving = false; if (kSystem->arriveLate) appFolders(arriving);
+    if (present.count && !arriving) for (NSString *identifier in here.allKeys) {
+        const std::string key = identifier.UTF8String; const time_t now = time(nullptr);
+        if ([present countForObject:identifier]) missing.erase(key);
+        else if (!missing.count(key)) missing[key] = now;
+        else if (now - missing[key] >= 3) { missing.erase(key); [here removeObjectForKey:identifier]; }
+    }
+    if (![here isEqual:old]) tell(@"here.plist", here);
+}
+
+// Patches what the App Store installed since Encore Lite is here, and what it updated of the apps that are patched. An app that fails is tried
+// again on later runs (the phone may have been locked), three times for each version.
 // Says whether another pass is needed: launchd does not report apps that arrive meanwhile.
 static bool automaticPass() {
     if (!ELCapabilityEnabled(ELCapAutomatic)) return false;
@@ -1919,7 +2002,9 @@ static bool automaticPass() {
     removeOldExports();
     serveRequests();
     noteVersions();
+    look();
     sleep(4);                               // an app is registered shortly after its folder appears
+    look();
     const struct timespec before = appsChanged();
     int patched = 0; auto apps = installedApps(); const bool manual = manualUpdates();
     refreshEmbedded(apps, manual);
@@ -1930,10 +2015,11 @@ static bool automaticPass() {
     }
     std::unique_ptr<RewriteSettings> settings; NSString *adapter = nil;
     publish(apps, skipped, failures, 3);
+    NSDictionary *here = hereAlready();
     // New apps first: those patched by an older version work already.
     std::vector<std::pair<App, bool>> todo;
     auto stopped = [&](const App &a) { return [failures[a.identifier][@"reason"] isEqual:kStopped]; };       // last: it may happen again
-    for (bool update : {false, true}) for (bool late : {false, true}) for (auto &a : apps) if (stopped(a) == late && (a.needsNewer || (a.decrypted && !update)) && ![skipped containsObject:a.identifier]) todo.push_back({a, update});
+    for (bool update : {false, true}) for (bool late : {false, true}) for (auto &a : apps) if (stopped(a) == late && (a.needsNewer || (a.decrypted && !update)) && byItself(a, here) && ![skipped containsObject:a.identifier]) todo.push_back({a, update});
     bool chosen = false;
     for (auto &[a, update] : todo) @autoreleasepool {
         if (serveRequests()) {              // somebody waits for those: not only after all the others
@@ -2003,7 +2089,7 @@ class NewApps {
             const struct timespec now = appsChanged();
             // Its files may follow shortly after its folder: look for some seconds.
             if (now.tv_sec != seen.tv_sec || now.tv_nsec != seen.tv_nsec) { seen = now; due = 12; }
-            if (due && due-- % 4 == 0) try { report(); } catch (const std::exception &) {}
+            if (due && due-- % 4 == 0) try { look(); report(); } catch (const std::exception &) {}
         }
     }
 public:
@@ -2079,6 +2165,7 @@ static int automatic() {
     unlink(statePath(@"seen").fileSystemRepresentation);
     for (int fd : {1, 2}) if (int flags = fcntl(fd, F_GETFL); flags >= 0) (void)fcntl(fd, F_SETFL, flags | O_APPEND);
     if (!ownChoices()) say(@"%@ cannot be used: %s", kChoices, strerror(errno));      // launchd watches it, the control app writes there
+    look();
     // At once, so that nobody opens an app before the first pass looks at it: after an installation of the package there is no list.
     publishNow();
     // launchd forgets what changes while this runs. So look once more after the last pass, which may end with a notification.
@@ -2096,6 +2183,8 @@ static int automatic() {
 static int restoreAll() {
     int failed = 0;
     remove(kLaunchState);                   // nothing will be adapted any more
+    remove(kPatchedList);
+    remove(statePath(@"here.plist"));       // if the package is installed again, what is here then was here already
     for (NSString *identifier in [NSFileManager.defaultManager contentsOfDirectoryAtPath:statePath(@"apps") error:nil]) {
         try { restoreApp(identifier); } catch (const std::exception &e) { say(@"%@: %s", identifier, e.what()); failed = 1; }
     }

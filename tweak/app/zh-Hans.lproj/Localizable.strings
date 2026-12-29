@@ -20,7 +20,7 @@
 "error.setting" = "无法更改设置";
 "starting" = "正在启动…";
 "store.compatibility" = "App Store 兼容模式";
-"store.enabled" = "允许 App Store 安装和更新最高需要 iOS 27 的 App。";
+"store.enabled" = "允许 App Store 安装最高需要 iOS 27 的 App，并更新已打补丁的 App。";
 "store.disabled" = "App Store 将设备识别为 iOS %@，只提供适用于它的 App。";
 "store.downloads" = "从 decrypt.day 下载";
 "store.downloads.on" = "所有 App 都会显示“获取*”按钮，从 decrypt.day 安装已解密的版本。";
@@ -79,7 +79,7 @@
 "status.runs" = "可在此 iOS 上运行，无需补丁";
 "newer.row" = "可更新的 App";
 "newer.hint" = "你已安装、且最新版本需要更高版本 iOS 的 App。";
-"newer.header" = "最新版本需要更高版本的 iOS";
+"newer.header" = "已打补丁的 App";
 "newer.footer" = "轻点 App 即可前往 App Store 更新。如果已开启自动更新，App Store 也可能会自行更新这些 App。下拉可重新检查。";
 "newer.loading" = "正在检查…";
 "newer.none" = "没有可更新的 App";
@@ -90,6 +90,15 @@
 "newer.open" = "打开 App Store";
 "newer.needs" = "%@ → %@，需要 iOS %@";
 "newer.warning" = "当前版本为 %@。\n新版本为 %@，需要 iOS %@。\n\n1. 在 App Store 中轻点“更新”。\n2. Encore Lite 随后会自动为其打补丁，需要一两分钟。在此之前 App 无法打开。\n\n并非所有 App 打补丁后都能正常使用。当前版本会记录在“以前的版本”中。";
+"others.header" = "可打补丁的 App";
+"others.footer" = "这些 App 无需补丁即可运行，但最新版本需要更高版本的 iOS。在你于此处选择之前，它们会保持原样，App Store 也不会提供该版本。";
+"others.ask" = "要更新 %@ 并打补丁吗？";
+"others.yes" = "更新并打补丁";
+"others.undo" = "保持原样";
+"others.wait" = "正在准备…";
+"others.picked" = "已选择。请在 App Store 中轻点“更新”。";
+"others.busy" = "Encore Lite 仍在忙。请稍后再试。";
+"others.warning" = "当前版本为 %@，无需补丁即可运行。\n新版本为 %@，需要 iOS %@。\n\n1. App Store 将会打开，请在其中轻点“更新”。\n2. Encore Lite 随后会为该 App 打补丁，需要一两分钟。在此之前 App 无法打开。\n\n并非所有 App 打补丁后都能正常使用，而且可能无法恢复到当前版本。";
 "versions" = "以前的版本";
 "versions.id" = "%@（版本 ID %@）";
 "versions.row" = "%@ → %@，%@更新";

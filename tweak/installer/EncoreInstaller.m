@@ -7,6 +7,7 @@
 #import "../AppleApps.h"
 #import "../DecryptDayMode.h"
 #import "../Capabilities.h"
+#import "../PatchedApps.h"
 #import <Foundation/Foundation.h>
 #include <dlfcn.h>
 #include <fcntl.h>
@@ -136,8 +137,8 @@ static void hookInstaller(void) {
 static NSString *sRealVersion, *sRealBuild;      // before the hook
 // A request also names the system in its User-Agent ("... iOS/16.4 ... build/20E247 ..."). appstored composes that text once and keeps it, so after
 // the switch was changed it went on asking as before.
-static NSURLRequest *withStoreAgent(NSURLRequest *request) {
-    NSString *agent = [request valueForHTTPHeaderField:@"User-Agent"], *version = storeVersion() ?: sRealVersion, *build = storeBuild() ?: sRealBuild;
+static NSURLRequest *withStoreAgent(NSURLRequest *request, BOOL truth) {
+    NSString *agent = [request valueForHTTPHeaderField:@"User-Agent"], *version = (truth ? nil : storeVersion()) ?: sRealVersion, *build = (truth ? nil : storeBuild()) ?: sRealBuild;
     if (!agent.length || !version.length || !build.length) return request;
     NSString *now = [agent stringByReplacingOccurrencesOfString:@"(?<![A-Za-z])iOS/[0-9.]+" withString:[@"iOS/" stringByAppendingString:version]
                                                         options:NSRegularExpressionSearch range:NSMakeRange(0, agent.length)];
@@ -148,14 +149,41 @@ static NSURLRequest *withStoreAgent(NSURLRequest *request) {
     [copy setValue:now forHTTPHeaderField:@"User-Agent"];
     return copy;
 }
+
+// An app that is on the phone and that encore-patch would not patch by itself after an update must not be updated to a version for a newer iOS: it
+// would not open any more. So for these Apple is told the truth, and has the versions for them that it has for any phone. The App Store knows an app
+// by a number. One that is being downloaded, or was offloaded, is a placeholder and counts as a new one.
+@interface NSObject (EncoreRecord)
+- (instancetype)initWithStoreItemIdentifier:(uint64_t)item error:(NSError **)error;
+- (BOOL)isPlaceholder;
+- (NSString *)bundleIdentifier;
+@end
+static NSString *identifierOf(id number) {
+    Class records = objc_getClass("LSApplicationRecord");
+    const long long item = [number respondsToSelector:@selector(longLongValue)] ? [number longLongValue] : 0;
+    if (item <= 0 || ![records instancesRespondToSelector:@selector(initWithStoreItemIdentifier:error:)]) return nil;
+    id record = [[records alloc] initWithStoreItemIdentifier:item error:NULL];
+    return !record || ([record respondsToSelector:@selector(isPlaceholder)] && [record isPlaceholder]) ? nil : [record bundleIdentifier];
+}
+static __thread BOOL sTruth;                                // while the list of updates for such apps is asked for: hookList
+static NSString *const kTruth = @"EncoreLiteTruth";         // the same, noted in the request, which another thread sends
+
 static NSURLRequest *withStoreVersion(NSURLRequest *request) {
-    request = withStoreAgent(request);
-    NSString *url = request.URL.absoluteString, *version = storeVersion(), *build = storeBuild();
-    if (!version || ![url containsString:@"buyProduct"] || ![url containsString:@"buy.itunes.apple.com"] || !request.HTTPBody) return request;
-    NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0;
-    NSMutableDictionary *body = [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:NSPropertyListMutableContainers format:&format error:nil];
-    if (![body isKindOfClass:NSDictionary.class]) return request;
-    BOOL changed = NO;
+    NSString *url = request.URL.absoluteString;
+    BOOL truth = sTruth || [NSURLProtocol propertyForKey:kTruth inRequest:request], changed = NO;
+    NSPropertyListFormat format = NSPropertyListXMLFormat_v1_0; NSMutableDictionary *body = nil;
+    if (storeVersion() && [url containsString:@"buyProduct"] && [url containsString:@"buy.itunes.apple.com"] && request.HTTPBody) {
+        body = [NSPropertyListSerialization propertyListWithData:request.HTTPBody options:NSPropertyListMutableContainers format:&format error:nil];
+        if (![body isKindOfClass:NSDictionary.class]) body = nil;
+        NSString *identifier = identifierOf(body[@"salableAdamId"]);
+        if (identifier && ![ELPatchedApps() containsObject:identifier]) {
+            truth = YES;
+            os_log(OS_LOG_DEFAULT, "EncoreInstaller: %{public}@ is here and not patched, asking for it as iOS %{public}@", identifier, sRealVersion);
+        }
+    }
+    request = withStoreAgent(request, truth);
+    NSString *version = truth ? sRealVersion : storeVersion(), *build = truth ? sRealBuild : storeBuild();
+    if (!body || !version || !build) return request;
     for (NSString *key in @[@"osVersion", @"mtOsVersion"]) if (body[key]) { body[key] = version; changed = YES; }
     for (NSString *key in @[@"osBuildNumber", @"mtOsBuildNumber"]) if (body[key]) { body[key] = build; changed = YES; }
     NSData *data = changed ? [NSPropertyListSerialization dataWithPropertyList:body format:format options:0 error:nil] : nil;
@@ -195,13 +223,26 @@ static void hookStore(void) {
             return ((id (*)(id, SEL, id))old)(self, s, withStoreVersion(request));
         });
     }
+    {   // It makes the task later, on a queue of its own, with the first of the two above.
+        SEL s = sel_registerName("dataTaskPromiseWithRequest:");
+        __block IMP old = NULL;
+        old = hook(session, sel_getName(s), ^id(id self, NSURLRequest *request) {
+            if (sTruth) {
+                NSMutableURLRequest *copy = [request mutableCopy];
+                [NSURLProtocol setProperty:@YES forKey:kTruth inRequest:copy];
+                request = copy;
+            }
+            return ((id (*)(id, SEL, id))old)(self, s, request);
+        });
+    }
 }
 
 // ------------------------------------------------------------------------------------------------- list of updates
 
 // appstored keeps the updates it was given, and tells Apple that those are installed. Apple then has nothing newer to send, and what it does not
 // send stays: after the switch was turned off, updates for iOS 18 were offered for good, however often the list was asked for. So the ones that wait
-// are forgotten when the version that Apple is told has changed. Not those that are being installed (another state), nor what was installed (1).
+// are forgotten when the version that Apple is told has changed, for all apps or for one that is not patched any more. Not those that are being
+// installed (another state), nor what was installed (1).
 static int forgetUpdates(const char *path) {
     sqlite3 *db = NULL; int forgotten = -1;
     if (sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, NULL) == SQLITE_OK) {
@@ -215,15 +256,72 @@ static int forgetUpdates(const char *path) {
     return forgotten;                   // -1: it is not the one with the updates
 }
 static void forgetOldUpdates(void) {
-    NSString *const key = @"EncoreLiteListVersion", *now = storeVersion() ?: sRealVersion;
+    NSString *const key = @"EncoreLiteListVersion", *const appsKey = @"EncoreLiteListApps", *now = storeVersion() ?: sRealVersion;
     @synchronized (key) {
-        if (!now.length || [[NSUserDefaults.standardUserDefaults stringForKey:key] isEqual:now]) return;
+        NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+        NSArray *newer = storeVersion() ? ELPatchedApps() : @[], *before = [defaults arrayForKey:appsKey];      // no list: from 0.5.7, for all apps
+        const BOOL same = before && [[NSSet setWithArray:before] isSubsetOfSet:[NSSet setWithArray:newer]];
+        if (!now.length) return;
+        if (same && [[defaults stringForKey:key] isEqual:now]) { if (![before isEqual:newer]) [defaults setObject:newer forKey:appsKey]; return; }
         int forgotten = -1; char path[MAXPATHLEN];
         // Its folder has a different name on every phone, but appstored has it open.
         for (int fd = 3; fd < 512 && forgotten < 0; fd++)
             if (!fcntl(fd, F_GETPATH, path) && strstr(path, "/Persistence/") && !strcmp(path + strlen(path) - 3, ".db")) forgotten = forgetUpdates(path);
         os_log(OS_LOG_DEFAULT, "EncoreInstaller: the store is told iOS %{public}@ now, %d waiting updates forgotten", now, forgotten);
-        if (forgotten >= 0) [NSUserDefaults.standardUserDefaults setObject:now forKey:key];
+        if (forgotten >= 0) { [defaults setObject:now forKey:key]; [defaults setObject:newer forKey:appsKey]; }
+    }
+}
+// Two answers of Apple as one.
+static id joined(id one, id two) {
+    if ([one isKindOfClass:NSArray.class] && [two isKindOfClass:NSArray.class]) return [one arrayByAddingObjectsFromArray:two];
+    if (![one isKindOfClass:NSDictionary.class] || ![two isKindOfClass:NSDictionary.class]) return one ?: two;
+    NSMutableDictionary *all = [two mutableCopy];
+    for (id key in one) all[key] = joined(one[key], two[key]);
+    return all;
+}
+// The list of updates is one request with all apps, and names one iOS. So it is sent twice: as the newer iOS for the apps that are patched, as this
+// phone's for all others. UpdatesTask sends it, waits for the answer and keeps that, all in `main`. If one half fails, there is no list: it is asked
+// for again, and half of one would look like all of it.
+static void hookList(void) {
+    Class task = objc_getClass("UpdatesTask"), answer = objc_getClass("UpdatesResponse");
+    Ivar apps = class_getInstanceVariable(task, "_apps"), response = class_getInstanceVariable(task, "_response");
+    Ivar whole = class_getInstanceVariable(answer, "_dictionary"), later = class_getInstanceVariable(answer, "_rolloutDeferred");
+    if (!apps || !response || !whole || !later) { os_log_error(OS_LOG_DEFAULT, "EncoreInstaller: the list of updates cannot be asked for in two parts"); return; }
+    SEL s = sel_registerName("main");
+    __block IMP old = NULL;
+    old = hook(task, sel_getName(s), ^(id self) {
+        void (*ask)(id, SEL) = (void (*)(id, SEL))old;
+        NSArray *all = object_getIvar(self, apps), *patched = storeVersion() ? ELPatchedApps() : nil;
+        NSMutableArray *newer = [NSMutableArray array], *others = [NSMutableArray array]; unsigned long known = 0;
+        if (patched) for (id app in all) {
+            NSString *identifier = identifierOf([app respondsToSelector:sel_registerName("storeItemID")] ? [app valueForKey:@"storeItemID"] : nil);
+            if (identifier) known++;
+            [identifier && [patched containsObject:identifier] ? newer : others addObject:app];
+        }
+        if (!others.count) { ask(self, s); return; }        // also with the switch off
+        os_log(OS_LOG_DEFAULT, "EncoreInstaller: updates for %lu patched apps as iOS %{public}@, for %lu others as iOS %{public}@ (%lu of them found here, %lu in the list)",
+               (unsigned long)newer.count, storeVersion(), (unsigned long)others.count, sRealVersion, known, (unsigned long)patched.count);
+        id first = nil;
+        if (newer.count) {
+            object_setIvarWithStrongDefault(self, apps, newer);
+            ask(self, s);
+            first = object_getIvar(self, response);
+        }
+        if (first || !newer.count) {
+            object_setIvarWithStrongDefault(self, apps, others);
+            sTruth = YES; ask(self, s); sTruth = NO;
+            id second = object_getIvar(self, response);     // still the first if this one failed
+            if (first && second && first != second) {
+                object_setIvarWithStrongDefault(second, whole, joined(object_getIvar(first, whole), object_getIvar(second, whole)));
+                object_setIvarWithStrongDefault(second, later, joined(object_getIvar(first, later), object_getIvar(second, later)));
+            }
+        }
+        object_setIvarWithStrongDefault(self, apps, all);
+    });
+    {   // Another kind of request, which Apple can switch on for some phones, has no such place. appstored empties the list itself when this changes.
+        SEL s = sel_registerName("_shouldUseModernUpdates");
+        __block IMP old = NULL;
+        old = hook(object_getClass(objc_getClass("UpdatesManager")), sel_getName(s), ^BOOL(id self) { return !storeVersion() && ((BOOL (*)(id, SEL))old)(self, s); });
     }
 }
 // Whoever asks for a new list: the App Store the first, the control app the second.
@@ -236,6 +334,13 @@ static void hookUpdates(void) {
             ((void (*)(id, SEL, id))old)(self, s, reply);
         });
     }
+    // "Update All", and automatic updates: not from an older list.
+    SEL s = sel_registerName("main");
+    __block IMP old = NULL;
+    old = hook(objc_getClass("PerformUpdatesTask"), sel_getName(s), ^(id self) {
+        @autoreleasepool { forgetOldUpdates(); }
+        ((void (*)(id, SEL))old)(self, s);
+    });
 }
 
 // ------------------------------------------------------------------------------------------------- store pages
@@ -334,7 +439,7 @@ __attribute__((constructor)) static void start(void) {
             return;
         }
         hookInstaller();
-        if (!strcmp(getprogname(), "appstored")) { hookStore(); hookUpdates(); }
+        if (!strcmp(getprogname(), "appstored")) { hookStore(); hookList(); hookUpdates(); }
         os_log(OS_LOG_DEFAULT, "EncoreInstaller: loaded in %{public}s", getprogname());
     }
 }
