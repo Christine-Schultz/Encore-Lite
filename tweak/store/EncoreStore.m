@@ -179,7 +179,8 @@ static BOOL fromDecryptDay(NSString *name) {
 
 // ---- the button ----
 
-@interface EncoreStoreButton : NSObject        // what was added to one OfferButton
+enum { RingNone, RingLoads, RingHolds, RingFills };
+@interface EncoreStoreButton : NSObject <UIGestureRecognizerDelegate>        // what was added to one OfferButton
 @property (nonatomic, weak) UIView *button;
 @property (nonatomic, strong) UITapGestureRecognizer *tap;
 @property (nonatomic, strong) UILabel *overlay;
@@ -187,6 +188,8 @@ static BOOL fromDecryptDay(NSString *name) {
 @property (nonatomic) int phase;                                     // of the ring, see below
 @property (nonatomic) BOOL asked;                                    // its own circle turned at the last look: the download was asked for
 @property (nonatomic) double part, wanted;                           // how much of the ring is drawn, and how much it should be
+@property (nonatomic) BOOL stopped;                                  // the ring was touched while it loads: that ends the download
+@property (nonatomic, strong) UILongPressGestureRecognizer *touch;
 @property (nonatomic) NSTimeInterval since, read;
 @property (nonatomic, copy) NSString *ringName, *oldCopy;
 @property (nonatomic, strong) CALayer *ring;
@@ -197,6 +200,8 @@ static BOOL fromDecryptDay(NSString *name) {
 @end
 
 @implementation EncoreStoreButton
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)one shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other { return one == self.touch; }
+- (void)touched:(UIGestureRecognizer *)touch { if (self.phase == RingLoads && touch.state == UIGestureRecognizerStateEnded) self.stopped = YES; }
 - (void)handleTap:(UITapGestureRecognizer *)recognizer {
     if (self.phase) return;
     if (self.openIdentifier) {
@@ -260,6 +265,8 @@ static UILabel *titleOf(UIView *button) {
     return nil;
 }
 
+static BOOL isUpdate(NSString *text) { return [text isEqualToString:@"UPDATE"] || [text isEqualToString:@"更新"]; }
+
 static UIImageView *cloudOf(UIView *button) {
     for (UIView *sub in button.subviews)
         if ([sub isKindOfClass:UIImageView.class] && !sub.hidden && sub.alpha > 0 && sub.frame.size.width > 0) return (UIImageView *)sub;
@@ -315,7 +322,6 @@ static void takeTaps(EncoreStoreButton *state) {
 // An OfferButton has two shapes. The first is the button's outline or the ring's track, the second is the part that is filled and hidden otherwise.
 // In the ring is a square to stop the download, in the same image view that has the cloud at other times.
 
-enum { RingNone, RingLoads, RingHolds, RingFills };
 static const double kDownloaded = 0.75;
 
 static CAShapeLayer *shapeOf(UIView *button, NSUInteger which) {
@@ -340,7 +346,14 @@ static void beginRing(EncoreStoreButton *state, NSString *name, int phase, doubl
     for (CALayer *layer in button.layer.sublayers) { layer.mask = [CALayer layer]; [covered addObject:layer]; }      // empty masks, as above
     state.covered = covered;
     state.phase = phase; state.part = state.wanted = part;
-    state.ringName = name; state.since = CACurrentMediaTime(); state.read = 0;
+    state.ringName = name; state.since = CACurrentMediaTime(); state.read = 0; state.stopped = NO;
+    if (!state.touch) {                         // only looks on
+        state.touch = [[UILongPressGestureRecognizer alloc] initWithTarget:state action:@selector(touched:)];
+        state.touch.minimumPressDuration = 0;
+        state.touch.cancelsTouchesInView = state.touch.delaysTouchesEnded = NO;
+        state.touch.delegate = state;
+        [button addGestureRecognizer:state.touch];
+    }
     // On its own page the app has the button at the left, and there the ring is where the button begins.
     const CGRect bounds = button.bounds;
     const BOOL left = button.window && [button convertPoint:CGPointMake(0, 0) toView:nil].x < button.window.bounds.size.width / 2;
@@ -359,20 +372,36 @@ static void beginRing(EncoreStoreButton *state, NSString *name, int phase, doubl
     state.ring = ring; state.arc = arc;
 }
 
+// The App Store builds a page anew when an update is about to be installed, and the new button reads UPDATE for some seconds. So what a ring waits for is
+// kept for the app: name -> when it was last seen, and the copy there was before.
+static NSMutableDictionary<NSString *, NSArray *> *unfinished;
+static void remember(EncoreStoreButton *state) {
+    if (!unfinished) unfinished = [NSMutableDictionary dictionary];
+    if (state.stopped) { [unfinished removeObjectForKey:state.ringName]; return; }
+    unfinished[state.ringName] = @[@(CACurrentMediaTime()), state.oldCopy ?: @""];
+}
+static NSArray *remembered(NSString *name) {
+    NSArray *found = unfinished[name];
+    return found && CACurrentMediaTime() - [found[0] doubleValue] < 3 ? found : nil;
+}
+
 // Looks at the App Store's button and says what the ring should show. Called for each picture on the screen.
 static void stepRing(EncoreStoreButton *state, double seconds) {
     UIView *button = state.button;
     const NSTimeInterval now = CACurrentMediaTime();
     NSString *name = state.ringName;
+    if (state.phase == RingLoads || state.phase == RingHolds) remember(state);
     if (state.phase == RingLoads) {
         if (loads(button)) state.wanted = kDownloaded * MIN(1, MAX(0, shapeOf(button, 1).strokeEnd));
         else if (titleOf(button)) {             // over. A GET again: it was stopped
             NSString *text = titleOf(button).text;
-            if ([text isEqualToString:@"GET"] || [text isEqualToString:@"获取"]) { endRing(state); [button setNeedsLayout]; return; }
+            if (state.stopped || [text isEqualToString:@"GET"] || [text isEqualToString:@"获取"]) { [unfinished removeObjectForKey:name]; endRing(state); [button setNeedsLayout]; return; }
             state.phase = RingHolds; state.since = now;
         } else if (cloudOf(button)) { endRing(state); [button setNeedsLayout]; return; }
     }
     if (state.phase == RingHolds) {
+        if (loads(button)) { state.phase = RingLoads; state.tap.enabled = NO; return; }       // once more from the start: the ring stays where it is
+        if (!titleOf(button) && !cloudOf(button)) state.since = now;                            // about to
         state.wanted = kDownloaded;
         takeTaps(state);
         if (now - state.read > 0.4) {
@@ -380,14 +409,18 @@ static void stepRing(EncoreStoreButton *state, double seconds) {
             if (!installedApps[name] || now - state.since < 1) readInstalledApps();
             NSString *copy = nil;
             Readiness ready = readiness(installedApps[name], &copy);
-            // iOS may not know the new copy for a moment.
-            if ((ready == Unknown || (ready == Ready && copy && [copy isEqual:state.oldCopy])) && now - state.since < 6) ready = NotReady;
+            // iOS may not know the new copy for a moment. For an update the App Store tries first what differs from the version before, which does
+            // not fit a patched app, and then loads all of it. In between the button reads UPDATE for some seconds.
+            // Then it reads OPEN, with the version before still there for as long as a large app takes to be put in place.
+            const BOOL before = copy && [copy isEqual:state.oldCopy];
+            const double patience = isUpdate(titleOf(button).text) ? 25 : before ? 90 : 6;
+            if ((ready == Unknown || (ready == Ready && before)) && now - state.since < patience) ready = NotReady;
             if (ready != NotReady && state.part >= kDownloaded - 0.005) state.phase = RingFills;
         }
     }
     if (state.phase == RingFills) {
         state.wanted = 1;
-        if (state.part >= 0.999) { if (now - state.since > 0.15) { endRing(state); [button setNeedsLayout]; } return; }
+        if (state.part >= 0.999) { if (now - state.since > 0.15) { [unfinished removeObjectForKey:name]; endRing(state); [button setNeedsLayout]; } return; }
         state.since = now;
     }
     // Never back, and never faster than the eye follows.
@@ -442,7 +475,7 @@ static void hookedLayout(UIView *self, SEL _cmd) {
     if (before.shown && [text isEqualToString:before.shown] && (name == before.name || [name isEqualToString:before.name])) text = before.original;
     NSString *getTitle = ELText(@"GET*", @"获取*");
     BOOL download = cloud || [text isEqualToString:@"GET"] || [text isEqualToString:@"获取"] || [text isEqualToString:getTitle];
-    BOOL update = [text isEqualToString:@"UPDATE"] || [text isEqualToString:@"更新"];
+    BOOL update = isUpdate(text);
     NSString *identifier = name ? installedApps[name] : nil;
     static NSMutableDictionary *logged;                         // app -> its last state
     if (!logged) logged = [NSMutableDictionary dictionary];
@@ -463,9 +496,11 @@ static void hookedLayout(UIView *self, SEL _cmd) {
         if (loading && mayPatch) phase = RingLoads;
         else if (was && title && !download && !update) phase = RingHolds;                   // so small that there was no progress to see
         else if (title && !download && !update && ready == NotReady) phase = RingHolds;     // the page was opened meanwhile
+        NSArray *again = phase == RingNone && update ? remembered(name) : nil;              // a new button for the same update
+        if (again) phase = RingHolds;
         if (phase) {
             EncoreStoreButton *state = stateOf(self, YES);
-            state.oldCopy = was || loading ? copy : nil;
+            state.oldCopy = [again[1] length] ? again[1] : was || loading ? copy : nil;
             beginRing(state, name, phase, phase == RingLoads || was ? 0 : kDownloaded);
             [EncoreStoreRings run];
             return;
