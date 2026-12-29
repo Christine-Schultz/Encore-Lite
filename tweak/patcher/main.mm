@@ -786,13 +786,13 @@ static std::vector<App> installedApps() {
                 a.needsNewer = true;
                 a.decrypted = true;
                 a.outside = true;
-            } else if (a.major < 26 && !a.needsNewer) {
+            } else if (!a.needsNewer) {
                 // It was patched before (not only signed again), or it asks for an iOS that its libraries do not run on.
                 const bool before = record && (![record[@"decrypted"] boolValue] || [record[@"needed"] boolValue]);
                 const uint32_t need = !before && (a.waits || !a.decrypted) && conditionOf(a) == Store ? librariesNeed(a.path, host) : 0;
                 a.needsNewer = a.hidden = before || need;
                 if (need) a.minimum = [NSString stringWithFormat:@"%u.%u", need >> 16, need >> 8 & 255];
-            } else if (a.needsNewer && a.major < 26) {
+            } else if (a.needsNewer) {
                 const Condition condition = conditionOf(a, &built);
                 // With a record it was patched before, because it was asked for or by an older version, and stays an app that is: it may count on
                 // what the patch brings, such as not seeing the jailbreak (HEPIQ). Without this an update on iOS 17 took the patch away.
@@ -1492,7 +1492,6 @@ static NSString *exportApp(const App &a) {
     const Condition condition = conditionOf(a); const bool again = condition == Patched;
     if (condition == Unreadable) fail(@"%@ cannot be read", a.name);
     if (condition == Foreign || (!a.needsNewer && !again)) fail(@"%@ is not one that Encore Lite patches", a.name);
-    if (a.major >= 26 && !a.decrypted) fail(@"%@ needs iOS %@: %@ cannot open its encryption", a.name, a.minimum, ELSystemName());
     say(@"%@ %@: exporting", a.name, a.version);
     stoppable(true);
     Working working(a, @"Exporting");
@@ -1510,8 +1509,10 @@ static NSString *exportApp(const App &a) {
         // A patched app still has programs that needed nothing from us, as the App Store encrypted them.
         if (encrypted) {
             stopApp(a); unlink(log.fileSystemRepresentation);
-            say(@"  decrypting");
-            int status = run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log); chmod(log.fileSystemRepresentation, 0644);
+            const bool v5 = a.major >= 26 && !a.decrypted; if (v5) say(@"  decrypting (iOS %d FairPlay)", a.major); else say(@"  decrypting");
+            int status = v5 ? decryptV5(a, work, log) : run(@[kHelper, @"-v", @"decrypt", @"--out-dir", a.identifier, a.path, work], log);
+            if (status == kNoSession) fail(@"nobody is signed in to the App Store");
+            chmod(log.fileSystemRepresentation, 0644);
             if (status || !looksLikeMacho([copy stringByAppendingPathComponent:a.executable])) fail(@"decryption failed (%d)", status);
         } else if (copyfile(a.path.fileSystemRepresentation, copy.fileSystemRepresentation, nullptr, COPYFILE_ALL | COPYFILE_RECURSIVE | COPYFILE_CLONE)) fail(@"cannot copy the app: %s", strerror(errno));
 
