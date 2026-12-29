@@ -51,6 +51,7 @@
 
 #include "ipa.h"
 #include "metallib.h"
+#include "processor.h"
 #include "rewrite.h"
 
 extern char **environ;
@@ -532,6 +533,28 @@ static Signing signingFor(const Bytes &d) {
 static void makeFolder(NSString *path);
 // `stored`: the file its content was written to. The programs of a large app are 700 MB together, and iOS ends whoever keeps that in memory.
 static bool isEmbedded(NSString *rel) { return [rel hasPrefix:[kEmbedded stringByAppendingString:@"/"]]; }
+// What this phone's processor lacks of what apps use without asking.
+static const Processor &processor() {
+    static const Processor found = [] {
+        auto knows = [](std::initializer_list<const char *> names) {
+            for (const char *name : names) { int yes = 0; size_t size = sizeof yes; if (!sysctlbyname(name, &yes, &size, nullptr, 0) && yes) return true; }
+            return false;
+        };
+        Processor p;
+        p.crc = knows({"hw.optional.armv8_crc32", "hw.optional.arm.FEAT_CRC32"}); p.atomics = knows({"hw.optional.armv8_1_atomics", "hw.optional.arm.FEAT_LSE"});
+        p.rcpc = knows({"hw.optional.arm.FEAT_LRCPC"}); p.rcpc2 = knows({"hw.optional.arm.FEAT_LRCPC2"});
+        return p;
+    }();
+    return found;
+}
+// Whether it changed something. For what is signed again anyway, or gets that by this.
+static bool fitProcessor(Bytes &program, NSString *rel, bool verbose) {
+    const Fitted fitted = encore_fit_processor(program, processor());
+    if (verbose && fitted.replaced) say(@"  %@: %zu instructions replaced that this phone does not have", rel, fitted.replaced);
+    if (verbose && fitted.left) say(@"  %@: %zu instructions are left that this phone does not have", rel, fitted.left);
+    return fitted.replaced;
+}
+
 struct Change { NSString *path; Bytes data; Signing signing; NSString *stored = nil; };
 static Bytes contentOf(const Change &c) { return c.stored ? readFile(c.stored) : c.data; }
 static void keep(Change &c, NSString *folder) {
@@ -614,6 +637,7 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
                 throw std::runtime_error("an older format, and nothing is missing");
             signing = signingFor(out);
             out = encore_rewrite_macho(std::move(out), settings, found, exports, widget, report);
+            fitProcessor(out, rel, verbose);
             if (embedded) out = moveEmbedded(std::move(out), rel, *embedded);
             if (verbose) say(@"  %@: %d redirected, %d weak, %d stand-ins", rel, report.redirected, report.weakened, report.standIns);
             for (const auto &name : report.standInNames) say(@"    stand-in: %s", name.c_str());
@@ -622,7 +646,8 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
         } catch (const std::runtime_error &e) {
             if (verbose) say(@"  %@: left as it is (%s)", rel, e.what());
             Bytes original = prepared ? prepare() : readFile(path);
-            const bool given = settings.preferHostProviders && encore_give_caches(original);
+            bool given = settings.preferHostProviders && encore_give_caches(original);
+            given |= fitProcessor(original, rel, verbose);
             // A binary that needs nothing from us (an Objective-C or prebuilt SDK framework) keeps its original file. Encrypted
             // is fine there: it was not re-signed, so iOS still decrypts it at runtime as the App Store delivered it. Only one
             // we must edit but cannot read (still encrypted) is fatal, and an extension is skipped rather than blocking the whole app.
@@ -1177,19 +1202,6 @@ static int decryptV5(const App &a, NSString *work, NSString *log) {
     return status;
 }
 
-// Apps for iOS 26 may use what an A13 has. In a decrypted copy, whose programs are all signed again.
-static void fitProcessor(NSString *app) {
-    int knows = 0; size_t size = sizeof knows;
-    if (!sysctlbyname("hw.optional.arm.FEAT_LRCPC", &knows, &size, nullptr, 0) && knows) return;
-    for (NSString *rel in filesBelow(app)) @autoreleasepool {
-        NSString *path = [app stringByAppendingPathComponent:rel]; struct stat st;
-        if (!looksLikeMacho(path) || stat(path.fileSystemRepresentation, &st)) continue;
-        Bytes program = readFile(path);
-        if (encore_is_encrypted(program)) continue;
-        if (const size_t count = encore_replace_ldapr(program)) { writeFile(path, program.data(), program.size(), &st); say(@"  %@: %zu instructions replaced that this phone does not have", rel, count); }
-    }
-}
-
 // Refuse encrypted input before changing any files on a system without the decryption helper.
 static void rejectEncrypted(const App &a) {
     if (ELCapabilityEnabled(ELCapEncrypted)) return;
@@ -1215,8 +1227,8 @@ static void patchApp(const App &a, bool settle = false) {
     const bool signOnly = !a.needsNewer;
     if (signOnly && !a.decrypted) fail(@"%@ supports %@ already", a.name, ELSystemName());
     // decrypt.day apps arrive already decrypted; v5 (iOS 26/27) apps are decrypted here by
-    // hermes; older ones by the kHelper. `decrypted` becomes true once the app's programs
-    // are in the clear, however that happened, so they are all signed again below.
+    // hermes; older ones by the kHelper. `decrypted` becomes true once all of the app's programs
+    // are in the clear, however that happened, so that they are all signed again below.
     bool decrypted = a.decrypted;
     const bool v5 = a.major >= 26 && !a.decrypted;
     switch (conditionOf(a)) {
@@ -1256,7 +1268,7 @@ static void patchApp(const App &a, bool settle = false) {
             int status = decryptV5(a, work, log);
             if (status == kNoSession) fail(@"nobody is signed in to the App Store");
             if (status || encore_is_encrypted(readFile([copy stringByAppendingPathComponent:a.executable]))) fail(@"decryption failed (%d)", status);
-            decrypted = true;   // hermes decrypted every program; sign them all, like a decrypt.day app
+            decrypted = true;   // hermes decrypted every program: all are signed again, like those of a decrypt.day app
         } else {
             working.setStep(@"Decrypting");
             say(@"  decrypting");
@@ -1272,8 +1284,6 @@ static void patchApp(const App &a, bool settle = false) {
             Bytes part = arm64Part(readFile(path));
             if (!part.empty()) writeFile(path, part.data(), part.size(), &st);
         }
-
-        if (decrypted) fitProcessor(copy);
 
         RewriteSettings settings = settingsFrom(kData, kCompat);
         std::set<std::string> libraries;
@@ -1327,9 +1337,10 @@ static void patchApp(const App &a, bool settle = false) {
         NSMutableArray *embedded = [NSMutableArray array];
         for (auto &l : libraries) [embedded addObject:@(fileName(l).c_str())];
         if (kEmbeds && !signOnly) [embedded addObjectsFromArray:markersOf(a.identifier)];
+        // `decrypted` is for one that came that way: given back, an app of the App Store's is encrypted again and has to be decrypted again.
         // The marker is made first and the record says so: an app that is given back does not keep it.
         NSDictionary *entry = @{@"trustMarker": @(makeTrustMarker(a)), @"texts": olderTexts(a.path), @"path": a.path, @"version": a.version, @"files": names, @"embedded": embedded,
-                                @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"allSigned": @(unsettled), @"decrypted": @(decrypted), @"needed": @(a.needsNewer), @"outside": @(a.outside), @"date": NSDate.date};
+                                @"library": kEmbeds ? digestOf(embedded) : sha256(kCompat), @"adapter": adapterOf(settings), @"allSigned": @(unsettled), @"decrypted": @(a.decrypted), @"needed": @(a.needsNewer), @"outside": @(a.outside), @"date": NSDate.date};
         if (![entry writeToFile:[record stringByAppendingPathComponent:@"record.plist"] atomically:YES]) fail(@"cannot write the record");
         stopApp(a);
         try {

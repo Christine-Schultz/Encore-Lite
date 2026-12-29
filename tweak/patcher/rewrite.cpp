@@ -282,24 +282,6 @@ bool encore_is_encrypted(const Bytes &d) {
     return yes;
 }
 
-size_t encore_replace_ldapr(Bytes &d) {
-    size_t count = 0;
-    eachCommand(d, [&](uint32_t cmd, uint32_t size, uint64_t at) {
-        if (cmd != 0x19) return;                                // LC_SEGMENT_64
-        for (uint32_t i = 0, n = load<uint32_t>(d, at + 64); i < n && 72 + 80ULL * (i + 1) <= size; i++) {
-            const uint64_t section = at + 72 + 80ULL * i, bytes = load<uint64_t>(d, section + 40), offset = load<uint32_t>(d, section + 48);
-            if (!(load<uint32_t>(d, section + 64) & 0x80000400) || !offset || offset > d.size() || bytes > d.size() - offset) continue;     // instructions only
-            for (uint64_t p = offset; p + 4 <= offset + bytes; p += 4) {
-                uint32_t word; memcpy(&word, d.data() + p, 4);
-                if ((word & 0x3FFFFC00) != 0x38BFC000) continue;
-                word = (word & 0xC00003FF) | 0x08DFFC00;        // the same registers and size
-                memcpy(d.data() + p, &word, 4); count++;
-            }
-        }
-    });
-    return count;
-}
-
 size_t encore_give_caches(Bytes &d) {
     if (!encore_is_macho(d) || encore_is_encrypted(d)) return 0;
     struct Segment { uint64_t at, address, size, offset, bytes; uint32_t protection; std::string name; };

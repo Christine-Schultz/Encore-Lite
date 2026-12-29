@@ -68,9 +68,6 @@ Bytes encore_redirect_runtime(Bytes original, bool own);
 uint64_t encore_header_size(const Bytes &data, const std::map<std::string, std::string> &paths);
 uint64_t encore_header_room(const Bytes &data);
 bool encore_is_encrypted(const Bytes &data);
-// Turns every LDAPR into the LDAR of the same registers, which orders memory more strictly and is as long; returns how many. Apps for iOS 26 are built
-// for an A13. An A11 does not know LDAPR, and ends the app at the first one (Antigravity).
-size_t encore_replace_ldapr(Bytes &d);
 // Generic types and conformances get what Swift makes of them from a cache. Programs built for iOS 16 or later may leave the room for it to
 // the runtime; iOS 15's takes it from the program, at address 0 then (Claude). Gives each of them room, in memory after the last segment
 // that can be written; the file stays as long as it is. Returns how many.
