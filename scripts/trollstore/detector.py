@@ -134,6 +134,12 @@ def detect(analysis, catalog_path=None, tbds=None, compat_lib=None,
                         category = 'missing_unimplemented'
                 elif in_overlay:
                     category = 'overlay_only'
+                elif name in exports:
+                    # No .tbd for the provider (e.g. libc++.1.dylib), but the
+                    # compat library implements it: treat as implemented so
+                    # the rewriter redirects it instead of leaving dyld to
+                    # fail at launch (seen on device 2026-12-29).
+                    category = 'implemented_by_encore'
                 else:
                     category = 'unknown'
             key = (leaf, name)

@@ -143,6 +143,11 @@ def patch_ipa(ipa_path, output, libraries_dir=None, compat_lib=None,
         report['analysis'] = {k: analysis[k] for k in
                               ('bundle_id', 'minimum_os', 'executable', 'summary')}
         detection = detector.detect(analysis, catalog_path, tbds, compat_lib, forced)
+        # Force-redirect everything the compat library implements, including
+        # symbols whose provider has no iOS 16 .tbd (e.g. libc++.1.dylib):
+        # rewrite_app only redirects those via the forced list.
+        forced_set |= {r['name'] for r in
+                       detection['symbols']['implemented_by_encore']}
         report['detection_summary'] = detection['summary']
         report['absent_frameworks'] = detection['absent_frameworks']
         if detection['summary']['unknown'] and not allow_unknown and not has_tbds:

@@ -17,7 +17,7 @@ No macOS, no Xcode, no iOS 16 dyld shared cache, no iOS device, no
 | 2 IPA Analyzer | Real IPA analyzed 2026-12-29: com.facebook.hatch v21.0, MinimumOS 18.0, decrypted, 9 Mach-O (2 Watch fat, dropped), 10430 system imports: 8147 available on iOS 16, 799 implemented by EncoreApps16, 314 missing/unimplemented, 1163 unknown |
 | 3 Missing-API detection (static) | Implemented + synthetic tests pass; real catalog/.tbd + real IPA NOT VERIFIED |
 | 4 TrollStore IPA rewriter | Real IPA patched 2026-12-29: 7 Mach-O rewritten, 5 libraries embedded in Frameworks/e, MinimumOS 18.0 -> 16.6.1, structural verify OK; output unsigned (Linux, no codesign/ldid); libswiftObservation/errno/stdio/signal shims rebuilt locally with ld64.lld as re-export dylibs (Mac build of Observation failed on missing libSystem.B.dylib.tbd); unknown extension point com.apple.contact.provider.extension kept with warning |
-| 5 TrollStore signing/install | Signing implemented (codesign/ldid); install NOT VERIFIED |
+| 5 TrollStore signing/install | Install VERIFIED on iPhone 12 Pro iOS 16.6.1 via TrollStore 2026-12-29 (unsigned output accepted); first launch crashed in dyld: Symbol not found __ZNSt13exception_ptr31__from_native_exception_pointerEPv (libc++.1.dylib has no iOS 16 .tbd, so it was classified unknown and not redirected although EncoreApps16 implements it). Detector/rewriter now force-redirect every compat-implemented symbol; re-patched output awaiting device retest |
 | 6 Real app on iOS 16.6.1 | NOT VERIFIED — no device |
 | 7 Docs + CLI + tests | Docs and CLI done; device sections pending phase 5/6 |
 
