@@ -45,12 +45,13 @@ code{font-size:15px}li{margin:6px 0}</style>
 <p><a class="add" href="sileo://source/%s">Add to Sileo</a></p>
 <p>Or add <code>%s</code> as a source by hand.</p>
 <h2>Encore Lite %s</h2>
-<p>Runs App Store apps that need iOS 17 or 18 on iOS 16, and those that need iOS 18 on iOS 17.0 to 17.3.1.</p>
-<ul><li>For iOS 16 on a rootful, rootless or RootHide jailbreak, and for iOS 17.0 to 17.3.1 on a rootless or RootHide one. It is
-made on an iPhone X with iOS 16.7. Support for iOS 17 is new and has been tried on few devices.</li>
+<p>Runs App Store apps that need a newer iOS, up to iOS 27, on iOS 15, 16 and 17.0 to 17.3.1.</p>
+<ul><li>For iOS 15 and 16 on a rootful, rootless or RootHide jailbreak, and for iOS 17.0 to 17.3.1 on a rootless or RootHide one. It is
+tested on an iPhone X with iOS 16.7 and an iPhone 6s with iOS 15.8.8. Support for iOS 17 has been tried on few devices.</li>
 <li>It needs <a href="%s">AppSync Unified</a>, from any repository. If Sileo says that it is missing, install that first.</li>
 <li>Sileo also installs ElleKit, which it needs.</li>
-<li>After installing it, get apps from the App Store as usual. Each one is adapted on the phone, which takes about a minute.</li>
+<li>After installing it, get apps from the App Store as usual. Each one is adapted on the phone, which takes about a minute. The
+first app that needs iOS 26 or 27 can take up to ten minutes.</li>
 <li>Not every app works.</li></ul>
 <h2>ElleKit</h2>
 <p>By Évelyne Bélanger, under the BSD 3-Clause license. This is the official release, unmodified:
