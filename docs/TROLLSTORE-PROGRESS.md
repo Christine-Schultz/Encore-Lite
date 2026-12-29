@@ -119,3 +119,10 @@ from the iOS 16.6.1 device.
   and opened successfully on iPhone 12 Pro / iOS 16.6.1 (user report
   2026-12-29). Keyboard extension point com.apple.keyboard-service did
   not block installation.
+- GOT hook library integrated into the pipeline (embedded in Frameworks/e,
+  EncoreApps16 gains an LC_LOAD_DYLIB for it); PasteNow with embedded hook
+  installs fine. Inline hook + dynamic-codesigning entitlement experiment
+  (Mac ldid signing, mac_hatch_inline.sh): with the entitlement launchd
+  refuses to open the app; without it HatchApp launches and crashes as
+  before. All hook routes for com.facebook.hatch on TrollStore are
+  exhausted; it remains a jailbreak-only app for Encore purposes.
