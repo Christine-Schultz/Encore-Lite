@@ -395,12 +395,12 @@ extension GridLayout: Layout {
             let total = max(width - gapX * CGFloat(max(cache.columns - 1, 0)), 0)
             widths = share(total, columns.map { widest($0, 0) }, columns.map { widest($0, .infinity) }, widest)
         }
-        // A cell across several columns that needs more: the last of them grows, as long as there is room.
+        // A cell across several columns that needs more: they grow together, as long as there is room.
         for cell in cells where cell.columns != 1 && !cell.unsized.contains(.horizontal) && !widths.isEmpty {
             let has = self.width(cell, widths), needs = cell.view.sizeThatFits(ProposedViewSize(width: proposal.width.map { max(has, $0) }, height: nil)).width
-            let last = cell.columns == 0 ? widths.count - 1 : min(cell.column + cell.columns, widths.count) - 1
+            let span = cell.columns == 0 ? 0..<widths.count : cell.column..<min(cell.column + cell.columns, widths.count)
             let room = proposal.width.map { $0 - widths.reduce(0, +) - gapX * CGFloat(widths.count - 1) } ?? .infinity
-            if needs > has { widths[last] += min(needs - has, max(room, 0)) }
+            if needs > has, !span.isEmpty { for column in span { widths[column] += min(needs - has, max(room, 0)) / CGFloat(span.count) } }
         }
         func tallest(_ row: Int, _ length: CGFloat?) -> CGFloat {
             let cells = cache.rows[row].cells.filter { !$0.unsized.contains(.vertical) }

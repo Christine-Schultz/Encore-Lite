@@ -360,12 +360,12 @@ public struct EncoreGeometryStorage { let value: EncoreGeometry }
     out.pointee = Double(value)
     return true
 }
-@_silgen_name("encore15_our_spacing") public func encoreOurSpacing(_ object: UnsafeMutableRawPointer) -> EncoreSpacingStorage {
+@_silgen_name("encore15_our_spacing") public func encoreOurSpacing(_ object: UnsafeMutableRawPointer) -> [Int: Int] {
     encoreLayoutLock.lock()
     defer { encoreLayoutLock.unlock() }
-    return EncoreSpacingStorage(minima: (runner(object)?.spacing() ?? .zero).minima)
+    // One reference to a dictionary, as SwiftUI.Spacing is; a type of ours would be returned through memory.
+    return unsafeBitCast((runner(object)?.spacing() ?? .zero).minima, to: [Int: Int].self)
 }
-public struct EncoreSpacingStorage { let minima: [EncoreSpacingKey: CGFloat] }
 
 @_silgen_name("encore15_our_priority") public func encoreOurPriority(_ object: UnsafeMutableRawPointer) -> Double {
     encoreLayoutLock.lock()

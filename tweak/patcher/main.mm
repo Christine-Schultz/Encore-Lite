@@ -574,6 +574,16 @@ static std::vector<Change> rewriteApp(NSString *app, const RewriteSettings &sett
         if (folder) keep(changes.back(), folder);
     };
     NSArray *widgets = widgetExtensions(app); std::set<std::string> atLaunch;
+    settings.passedOn.clear();
+    for (NSString *rel in filesBelow(app)) @autoreleasepool {
+        NSString *path = [app stringByAppendingPathComponent:rel];
+        if (isEmbedded(rel) || ![rel containsString:@"Frameworks/"] || !looksLikeMacho(path)) continue;
+        try {
+            const Bytes library = readFile(path);
+            if (encore_is_executable(library)) continue;
+            for (auto &e : encore_parse_reexports(library)) settings.passedOn[encore_library_leaf(path.UTF8String)][e.name] = encore_present_path(e.library, exports);
+        } catch (const std::exception &) {}
+    }
     for (NSString *rel in filesBelow(app)) @autoreleasepool {
         if (isEmbedded(rel)) continue;          // ours: embed() puts them there
         NSString *path = [app stringByAppendingPathComponent:rel];
@@ -2030,6 +2040,16 @@ static bool automaticPass() {
         if (chosen) { try { a = findApp(a.identifier); } catch (const std::exception &) { continue; } }
         shortenLog();
         if (update && manualUpdates()) break;
+        if (update) {                       // an app that came meanwhile cannot be opened yet, those that are updated can: it goes first, in a new pass
+            const struct timespec now = appsChanged();
+            if (now.tv_sec != before.tv_sec || now.tv_nsec != before.tv_nsec) {
+                const auto all = installedApps(); NSDictionary *known = hereAlready();
+                if (std::any_of(all.begin(), all.end(), [&](const App &n) {
+                        return n.needsNewer && byItself(n, known) && ![skipped containsObject:n.identifier] && conditionOf(n) == Store
+                            && std::none_of(apps.begin(), apps.end(), [&](const App &b) { return [b.path isEqual:n.path]; });
+                    })) break;
+            }
+        }
         if ([skipped containsObject:a.identifier]) continue;
         NSDictionary *record = nil;
         if (conditionOf(a) != (update ? Patched : Store)) continue;

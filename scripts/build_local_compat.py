@@ -176,6 +176,7 @@ def compile_swiftdata(work, common, catalyst, run):
 
 
 IOS15_WEAK_IMPORTS = {
+    '_$s7SwiftUI29UIViewControllerRepresentableP12sizeThatFits_06uiViewD07contextSo6CGSizeVSgAA08ProposedJ4SizeV_0cD4TypeQzAA0cdE7ContextVyxGtFTq',
     '_$s7SwiftUI14EnvironmentKeyP12_valuesEqualySb5ValueQz_AFtFZTq',
     '_$s7SwiftUI14EnvironmentKeyPAAE12_valuesEqualySb5ValueQz_AFtFZ',
     '_$s7SwiftUI14EnvironmentKeyPAASQ5ValueRpzrlE12_valuesEqualySbAE_AEtFZ',
@@ -342,9 +343,25 @@ def compile_all(work, *, mobile=False, diagnostics=(), ios15=False):
             real = {n for o in missing if o.suffix == '.o' for n in build_missing.defined(o)
                     if re.search('[kK]eyframe|[pP]haseAnimator|22PlaceholderContentView|GestureRecognizerRepresentable|23UIGestureRecognizerType|^_[$]s7Symbols|22ContentUnavailableView|UnavailableContent', n)}
             objects = build_missing.hide(objects, real, work)
+            if ios15:       # whole frameworks (inert_module.py): what other parts have of them, for an iOS that lacks a few names, steps back
+                import inert_module
+                parts = [o for o in missing if Path(o).name in ['inert-%s.o' % m for m in inert_module.PARTS]]
+                whole = [o for o in missing if Path(o).name.startswith('inert-') and o not in parts]
+                names = set().union(*(build_missing.defined(o) for o in whole))
+                others = [o for o in missing if o not in whole and o not in parts]
+                (work / 'apart').mkdir()
+                objects, missing = build_missing.hide(objects, names, work), whole + build_missing.hide(others, names, work / 'apart')
+                # Of a framework that iOS 15 has in part, what is written by hand goes first, and a type is never made of both.
+                have = set().union(*(build_missing.defined(o) for o in [*objects, *missing] if str(o).endswith('.o')))
+                for o in parts:
+                    name = Path(o).stem[len('inert-'):]
+                    module = '_$s%d%s' % (len(name), name)
+                    (work / ('part-' + name)).mkdir()
+                    types = tuple({n[:-2] for n in have if n.startswith(module) and n.endswith(('Mn', 'Mp')) and n[:-2] + n[-2:] in build_missing.defined(o)})
+                    missing += build_missing.hide([o], {n for n in build_missing.defined(o) if n in have or types and n.startswith(types)}, work / ('part-' + name))
             taken = set().union(*(build_missing.defined(o) for o in objects if str(o).endswith('.o')))
             objects.extend(build_missing.without_duplicates(missing, taken, work))
-            objects.extend(build_missing.name_the_rest(objects, work))
+            objects.extend(build_missing.name_the_rest(objects, work, os.environ.get('ENCORE_IOS15_TBDS', ROOT / 'build/ios15/19G71/tbds') if ios15 else None))
         (work / 'stubs.s').write_text('.text\n')
         install_name = '/usr/lib/EncoreApps16.dylib'
         # The host SDK cannot resolve the device-only framework symbols in

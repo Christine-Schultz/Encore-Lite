@@ -1,4 +1,4 @@
-// ToolbarContent conformance for _ConditionalContent (iOS 16). The type lives in SwiftUI on iOS 15 only
+// ToolbarContent conformances for _ConditionalContent and Optional (iOS 16). The type lives in SwiftUI on iOS 15 only
 // with its View conformance; this stand-in has the same frozen layout and is compiled separately so its
 // conformance descriptor can be given _ConditionalContent's name (see scripts/build_missing.py).
 import SwiftUI
@@ -21,3 +21,17 @@ extension EncoreToolbarConditional: ToolbarContent where TrueContent: ToolbarCon
         }
     }
 }
+
+// `if` without `else` in a toolbar: Optional, with the same layout.
+@frozen public enum EncoreToolbarOptional<Wrapped> {
+    case none
+    case some(Wrapped)
+}
+extension EncoreToolbarOptional: ToolbarContent where Wrapped: ToolbarContent {
+    public typealias Body = EncoreToolbarItemsContent
+    public var body: Body {
+        if case .some(let content) = self { return EncoreToolbarItemsContent(content) }
+        return EncoreToolbarItemsContent(storage: EncoreToolbarNothing())
+    }
+}
+extension EncoreToolbarOptional: CustomizableToolbarContent where Wrapped: CustomizableToolbarContent {}

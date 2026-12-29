@@ -416,9 +416,98 @@ static const char *enc_kept_name(const char *name, size_t len) {
     return text;
 }
 
+#ifdef ENCORE_IOS15
+// `any Clock<Duration>`: a protocol whose associated types are given (Swift 5.7). A name has a reference to a description of its
+// shape, the types, and "Xj". iOS 15's Swift knows neither. Such a value is laid out like one of `any Clock`, so that is what is said.
+// `shape`: the text of the type in that description, "s5Clock_p..." up to its first "_p".
+static size_t enc_shape_prefix(const char *shape) {
+    for (size_t i = 0; shape[i] && i < 1024;) {
+        const unsigned char c = (unsigned char)shape[i];
+        if (c >= 0x01 && c <= 0x17) { i += 5; continue; }
+        if (c >= 0x18 && c <= 0x1f) { i += 9; continue; }
+        if (c == '_' && shape[i + 1] == 'p') return i + 2;
+        i++;
+    }
+    return 0;
+}
+static const char *enc_shape_text(const void *shape, int unique) {     // {flags, text, ...}, one that is not unique has a cache in front
+    const int32_t *text = (const int32_t *)shape + (unique ? 1 : 2);
+    return (const char *)text + *text;
+}
+// Copies `len` bytes of a name to another place; what its references lead to stays the same.
+static int enc_copy_name(char *to, const char *from, size_t len) {
+    for (size_t i = 0; i < len;) {
+        const unsigned char c = (unsigned char)from[i];
+        if (c < 0x01 || c > 0x17) { to[i] = from[i]; i++; continue; }
+        if (i + 5 > len) return 0;
+        int32_t old; memcpy(&old, from + i + 1, 4);
+        const intptr_t now = (from + i + 1 + old) - (to + i + 1);
+        if (now <= -ENC_REL_LIMIT || now >= ENC_REL_LIMIT) return 0;
+        const int32_t rel = (int32_t)now; to[i] = from[i]; memcpy(to + i + 1, &rel, 4); i += 5;
+    }
+    return 1;
+}
+static const char *enc_plain_existentials(const char *name, size_t len, size_t *out_len) {
+    size_t shapes = 0, grown = len + 1;
+    for (size_t i = 0; i < len;) {
+        const unsigned char c = (unsigned char)name[i];
+        if ((c == 0x0a || c == 0x0b) && i + 5 <= len) { shapes++; grown += 1024; }
+        i += c >= 0x01 && c <= 0x17 ? 5 : c >= 0x18 && c <= 0x1f ? 9 : 1;
+    }
+    if (!shapes) return NULL;
+    static struct known { const char *name; size_t len; const char *value; size_t vlen; struct known *link; } *known[64];
+    struct known **slot = &known[(((uintptr_t)name >> 2) ^ len) % 64];
+    pthread_mutex_lock(&g_mangle_mu);
+    for (struct known *k = *slot; k; k = k->link) if (k->name == name && k->len == len) { *out_len = k->vlen; pthread_mutex_unlock(&g_mangle_mu); return k->value; }
+    char *out = enc_alloc_near(name, grown); size_t at = 0; int good = out != NULL;
+    for (size_t i = 0; good && i < len;) {
+        const unsigned char c = (unsigned char)name[i];
+        if (c == 0x0a || c == 0x0b) {
+            int32_t off; memcpy(&off, name + i + 1, 4);
+            const char *text = enc_shape_text(name + i + 1 + off, c == 0x0a); const size_t prefix = enc_shape_prefix(text);
+            good = prefix && enc_copy_name(out + at, text, prefix); at += prefix;
+            int open = 1;
+            for (i += 5; good && open;) {
+                if (i + 1 >= len) { good = 0; break; }
+                const unsigned char t = (unsigned char)name[i];
+                if (t == 0x0a || t == 0x0b) open++;
+                if (name[i] == 'X' && name[i + 1] == 'j') { open--; i += 2; } else i += t >= 0x01 && t <= 0x17 ? 5 : t >= 0x18 && t <= 0x1f ? 9 : 1;
+            }
+            continue;
+        }
+        const size_t step = c >= 0x01 && c <= 0x17 ? 5 : c >= 0x18 && c <= 0x1f ? 9 : 1;
+        good = i + step <= len && enc_copy_name(out + at, name + i, step); i += step; at += step;
+    }
+    if (good) out[at] = 0;
+    struct known *k = good ? malloc(sizeof *k) : NULL; Dl_info image;
+    if (k && dladdr(name, &image)) { *k = (struct known){name, len, out, at, *slot}; *slot = k; } else free(k);
+    pthread_mutex_unlock(&g_mangle_mu);
+    *out_len = at;
+    return good ? out : NULL;
+}
+static const void *enc_plain_existential(const void *shape, int unique) {
+    static const void *(*lookup)(const char *, size_t, const void *, const void *const *);
+    if (!lookup) lookup = (const void *(*)(const char *, size_t, const void *, const void *const *))dlsym(RTLD_DEFAULT, "swift_getTypeByMangledNameInContext");
+    const char *text = enc_shape_text(shape, unique); const size_t prefix = enc_shape_prefix(text);
+    pthread_mutex_lock(&g_mangle_mu);
+    char *copy = prefix ? enc_alloc_near(text, prefix + 1) : NULL;
+    pthread_mutex_unlock(&g_mangle_mu);
+    if (!copy || !enc_copy_name(copy, text, prefix)) return NULL;
+    copy[prefix] = 0;
+    return lookup(copy, prefix, NULL, NULL);
+}
+// Asked for by code of the app itself, once for each type: the result is kept there.
+__attribute__((visibility("default"))) const void *swift_getExtendedExistentialTypeMetadata(const void *shape, const void *const *arguments) { return enc_plain_existential(shape, 0); }
+__attribute__((visibility("default"))) const void *swift_getExtendedExistentialTypeMetadata_unique(const void *shape, const void *const *arguments) { return enc_plain_existential(shape, 1); }
+#endif
+
 static const char *encore_translate_mangled(const char *name, size_t len, size_t *out_len) {
     *out_len = len;
     if (!name || !len) return name;
+#ifdef ENCORE_IOS15
+    size_t plain = 0; const char *simple = enc_plain_existentials(name, len, &plain);
+    if (simple) { name = simple; *out_len = len = plain; }
+#endif
     // A type that does not exist on this iOS version resolves to () where it is
     // a generic argument or tuple element, and the whole name becomes () where
     // it is the generic type itself. Newer runtimes report such names as

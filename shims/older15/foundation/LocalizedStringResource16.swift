@@ -23,7 +23,7 @@ public struct LocalizedStringResource: Sendable {
     }
 
     public init(stringInterpolation: String.LocalizationValue.StringInterpolation) {
-        self.init(stringLiteral: String(localized: String.LocalizationValue(stringInterpolation: stringInterpolation)))
+        self.init(String.LocalizationValue(stringInterpolation: stringInterpolation))
     }
 
     public init(key: String) {
@@ -32,7 +32,7 @@ public struct LocalizedStringResource: Sendable {
 
     public init(_ keyAndValue: String.LocalizationValue, table: String? = nil, locale: Locale = .current,
                 bundle: BundleDescription = .main, comment: StaticString? = nil) {
-        key = String(describing: keyAndValue)
+        key = _encoreKey(keyAndValue)
         defaultValue = keyAndValue
         self.table = table
         self.locale = locale
@@ -49,8 +49,59 @@ public struct LocalizedStringResource: Sendable {
     }
 }
 
+// The parts of a LocalizationValue, which iOS 15 keeps to itself: the key and what is put into it.
+private func _encoreKey(_ value: String.LocalizationValue) -> String {
+    Mirror(reflecting: value).descendant("key") as? String ?? String(localized: value)
+}
+private func _encoreArguments(_ value: String.LocalizationValue) -> [any CVarArg] {
+    guard let all = Mirror(reflecting: value).descendant("arguments") else { return [] }
+    return Mirror(reflecting: all).children.map { argument in
+        guard let storage = Mirror(reflecting: argument.value).descendant("storage"), let payload = Mirror(reflecting: storage).children.first?.value else { return "" }
+        if let plain = payload as? any CVarArg { return plain }
+        let inner = Mirror(reflecting: payload).descendant("value") ?? payload
+        return (inner as? any CVarArg) ?? String(describing: inner)
+    }
+}
+
+extension LocalizedStringResource {
+    var _encoreBundle: Bundle {
+        switch bundle {
+        case .main: return .main
+        case .forClass(let type): return Bundle(for: type)
+        case .atURL(let url): return Bundle(url: url) ?? .main
+        }
+    }
+}
+
+extension LocalizedStringResource: Equatable, ExpressibleByStringInterpolation, CustomLocalizedStringResourceConvertible {
+    public typealias StringInterpolation = String.LocalizationValue.StringInterpolation
+    public static func == (a: LocalizedStringResource, b: LocalizedStringResource) -> Bool {
+        a.key == b.key && a.defaultValue == b.defaultValue && a.table == b.table && a.locale == b.locale && a._encoreBundle == b._encoreBundle
+    }
+    public var localizedStringResource: LocalizedStringResource { self }
+}
+
+public protocol CustomLocalizedStringResourceConvertible {
+    var localizedStringResource: LocalizedStringResource { get }
+}
+
 extension String {
     public init(localized resource: LocalizedStringResource) {
-        self = NSLocalizedString(resource.key, comment: "")
+        let bundle = resource._encoreBundle
+        if _encoreKey(resource.defaultValue) == resource.key {
+            self = String(localized: resource.defaultValue, table: resource.table, bundle: bundle, locale: resource.locale)
+            return
+        }
+        // A key of its own, and another text for when no translation has it.
+        let none = "\u{1}", found = bundle.localizedString(forKey: resource.key, value: none, table: resource.table)
+        if found == none {
+            self = String(localized: resource.defaultValue, table: resource.table, bundle: bundle, locale: resource.locale)
+        } else {
+            let arguments = _encoreArguments(resource.defaultValue)
+            self = arguments.isEmpty ? found : String(format: found, locale: resource.locale, arguments: arguments)
+        }
     }
+}
+extension AttributedString {
+    public init(localized resource: LocalizedStringResource) { self.init(String(localized: resource)) }
 }

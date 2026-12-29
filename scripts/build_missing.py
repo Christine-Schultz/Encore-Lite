@@ -18,6 +18,7 @@ SRC = ROOT / 'shims/missing'
 # Conformances iOS 16's own types gained later: the stand-in in borrowed/Borrowed.swift that has one, the protocol, and how Apple
 # mangles the type and the conformance.
 BORROWED = [
+    ('EncorePicture', 'Transferable', '7SwiftUI5ImageV', '16CoreTransferable0E0AA'),        # iOS 15 only
     ('EncoreUUID', 'Comparable', '10Foundation4UUIDV', 'SLAA'),
     ('EncoreAnimation', 'Hashable', '7SwiftUI9AnimationV', 'SHAA'),
     ('EncoreKeyEquivalent', 'Equatable', '7SwiftUI13KeyEquivalentV', 'SQAA'),
@@ -113,7 +114,7 @@ def compile_objects(work, modern=False, ios15=False):
                 found = re.match(r'protocol conformance descriptor for (?:<\w+ .*?> )?EncoreBorrowed\.(\w+)(?:<\w+>)? : \w+\.(\w+) in ', line)
                 if found:
                     records[found.groups()] = label
-            active = [e for e in BORROWED if e[0] not in ('EncoreRenderer', 'EncoreKeyboardMode')] if ios15 else BORROWED
+            active = [e for e in BORROWED if e[0] not in (('EncoreRenderer', 'EncoreKeyboardMode') if ios15 else ('EncorePicture',))]
             for stand_in, protocol, kind, conforms in active:
                 ours, real = records[stand_in, protocol], '_$s' + kind + conforms + 'Mc'
                 pointer = pointers.setdefault('_$s' + re.sub(r'([CV])yx$', r'\1', kind) + 'Mn', 'l_borrowed_%d' % len(pointers))
@@ -254,6 +255,10 @@ def compile_objects(work, modern=False, ios15=False):
             module('EncoreSwiftUI15', older15 / 'stub/SwiftUI15.swift', 'SwiftUI')
             sw('EncoreSwiftUI16', sorted(older15.glob('*.swift')), 'swiftui16.o', 'SwiftUI', extra=checks_off + ['-suppress-warnings'])
             c(older15 / 'LayoutEngine.c', cdesk, False)
+            c('../older15/runtime/TrivialProperty.s', clang + desk, False)
+            for name, source, abi in (('EncoreLock15', 'runtime/Lock16.swift', 'os'), ('EncoreTransferable15', 'transferable/Transferable15.swift', 'CoreTransferable'),
+                                      ('EncorePhotos15', 'photos/PhotosPicker15.swift', '_PhotosUI_SwiftUI')):
+                sw(name, [older15.parent / source], name + '.o', abi, extra=checks_off + ['-suppress-warnings', '-Xfrontend', '-disable-cross-import-overlays'])
         if ios15:
             # _ConditionalContent's iOS 16 ToolbarContent conformance is absent on iOS 15. Compile a stand-in with the
             # same frozen layout, rename its conformance descriptor to SwiftUI's name (with a pointer to SwiftUI's
@@ -266,24 +271,23 @@ def compile_objects(work, modern=False, ios15=False):
                 labels = re.findall(r'^(_\$s\w+Mc):$', text, re.M)
                 demangled = subprocess.run(['xcrun', 'swift-demangle'], input='\n'.join(labels),
                                            capture_output=True, text=True, check=True).stdout
-                ours = None
-                for label, line in zip(labels, demangled.splitlines()):
-                    if ('protocol conformance descriptor' in line and 'EncoreToolbarConditional' in line
-                            and 'SwiftUI.ToolbarContent' in line):
-                        ours = label
-                        break
-                assert ours, 'missing _ConditionalContent ToolbarContent conformance'
-                real = '_$s7SwiftUI19_ConditionalContentVyxq_GAA07ToolbarD0A2aERzAaER_rlMc'
-                before, record = text.split('\n%s:\n' % ours)
-                protocol_line, type_line, table, flags, rest = record.split('\n', 4)
-                assert type_line.startswith('\t.long\t') and flags.startswith('\t.long\t'), (type_line, flags)
-                pointer = 'l_encore_conditional_type'
-                type_line = '\t.long\t%s-%s-4' % (pointer, ours)
-                flags = '\t.long\t%d' % ((int(flags.split()[1]) & ~0x38) | (1 << 3))
-                text = '\n'.join((before, ours + ':', protocol_line, type_line, table, flags, rest))
-                text = re.sub(re.escape(ours) + r'(?![\w$])', lambda _: real, text)
-                text += ('\n\t.section\t__DATA,__const\n\t.p2align\t3\n%s:\n\t.quad\t_$s7SwiftUI19_ConditionalContentVMn\n'
-                         % pointer)
+                pointers = {}
+                for stand_in, protocol, real, kind in (
+                        ('EncoreToolbarConditional', 'ToolbarContent', '_$s7SwiftUI19_ConditionalContentVyxq_GAA07ToolbarD0A2aERzAaER_rlMc', '_$s7SwiftUI19_ConditionalContentVMn'),
+                        ('EncoreToolbarOptional', 'ToolbarContent', '_$sxSg7SwiftUI14ToolbarContentA2bCRzlMc', '_$sSqMn'),
+                        ('EncoreToolbarOptional', 'CustomizableToolbarContent', '_$sxSg7SwiftUI26CustomizableToolbarContentA2bCRzlMc', '_$sSqMn')):
+                    ours = next((label for label, line in zip(labels, demangled.splitlines())
+                                 if 'protocol conformance descriptor' in line and stand_in in line and 'SwiftUI.%s in ' % protocol in line), None)
+                    assert ours, 'missing conformance of %s to %s' % (stand_in, protocol)
+                    before, record = text.split('\n%s:\n' % ours)
+                    protocol_line, type_line, table, flags, rest = record.split('\n', 4)
+                    assert type_line.startswith('\t.long\t') and flags.startswith('\t.long\t'), (type_line, flags)
+                    pointer = pointers.setdefault(kind, 'l_encore_toolbar_type_%d' % len(pointers))
+                    type_line = '\t.long\t%s-%s-4' % (pointer, ours)
+                    flags = '\t.long\t%d' % ((int(flags.split()[1]) & ~0x38) | (1 << 3))
+                    text = '\n'.join((before, ours + ':', protocol_line, type_line, table, flags, rest))
+                    text = re.sub(re.escape(ours) + r'(?![\w$])', lambda _: real, text)
+                text += '\n\t.section\t__DATA,__const\n\t.p2align\t3\n' + ''.join('%s:\n\t.quad\t%s\n' % (l, k) for k, l in pointers.items())
                 (work / asm).write_text(text)
                 run(['clang', '-target', 'arm64-apple-ios16.0-macabi', '-c', asm, '-o', 'ios16-conditional.o'])
                 target_platform(work / 'ios16-conditional.o')
@@ -346,6 +350,13 @@ def compile_objects(work, modern=False, ios15=False):
             # Regular expressions, and the recognition of characters and words: Apple's own sources.
             import ios15_swift
             objects += ios15_swift.objects()
+            # The frameworks that iOS 15 does not have at all: every type is there, and does nothing.
+            import inert_module
+            for obj in inert_module.objects():
+                copy = work / ('inert-' + obj.name)
+                copy.write_bytes(obj.read_bytes())
+                target_platform(copy)
+                objects.append(copy)
         sw('EncoreStoreKitMore', ['storeui/StoreKitMore.swift'], 'storekit-more.o', 'StoreKit', extra=checks_off + overlay_off)
         c('swiftui/Symbols.s', clang + desk, False, name='swiftui-symbols.o')
         c('swiftui/Styles.s', clang + desk, False, name='swiftui-styles.o')
@@ -438,7 +449,7 @@ def compile_objects(work, modern=False, ios15=False):
         c('frameworks/AppIntentsResolvers.s')
     if not modern:      # EncoreModern16 links the fuller type-name lookup (swiftrt/proto/lookup.cpp)
         if ios15:
-            stub_frameworks = ('MapKit', '_MapKit_SwiftUI', 'AuthenticationServices', 'Accelerate', 'HealthKit', 'libswiftCoreML.dylib')
+            stub_frameworks = ('MapKit', '_MapKit_SwiftUI', 'AuthenticationServices', 'Accelerate', 'HealthKit', 'libswiftCoreML.dylib', 'PhotosUI', 'libswiftPhotosUI.dylib', 'Vision')
             declaration_folder = Path(os.environ.get('ENCORE_IOS15_TBDS', str(ROOT / 'build/ios15/19G71/tbds')))
         else:
             c('frameworks/AppIntentsLookup.c')
@@ -490,11 +501,18 @@ def meaning(text):
     return OWN_MODULES.sub('SwiftUI', re.sub(r'\(extension in \w+\):', '', text))
 
 
-def name_the_rest(objects, work):
+def swift_names(folder):
+    return {n for f in Path(folder).glob('*.tbd') for n in re.findall(r'_\$s[\w$]+', f.read_text(errors='ignore'))}
+
+
+def name_the_rest(objects, work, ios15=None):
     """Objects giving Apple's names (missing/wanted.txt) to what the objects define under another spelling: a member declared
     in an extension here is mangled differently from Apple's, declared in the type. Matched by meaning. Protocol witness tables
     that apps name directly are resilient on our side, so the compiler emits none: WitnessTables.c fills them in at load."""
     wanted = set((SRC / 'wanted.txt').read_text().split())
+    if ios15:           # everything in Swift that iOS 16 has and iOS 15 (its declarations) has not
+        there = swift_names(ios15)
+        wanted = (wanted | swift_names(ROOT / 'build/sdk131/ios16_tbds')) - there
     if os.environ.get('ENCORE_WANTED'):         # more names to look for while working on the library
         wanted |= set(Path(os.environ['ENCORE_WANTED']).read_text().split())
     have = set().union(*(defined(o) for o in objects if str(o).endswith('.o')))

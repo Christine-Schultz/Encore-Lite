@@ -106,10 +106,23 @@ bool containsIntrospect(const Bytes &d) {                    // SwiftUIIntrospec
     return memmem(d.data(), d.size(), "\0SwiftUIIntrospect", 19) && memmem(d.data(), d.size(), "\0PlatformViewVersion", 21);
 }
 
+// Whether a function is async itself. One that only takes an async function has the mark too, but in the type of that: "YaKc".
+static bool isAsync(const std::string &name) {
+    for (size_t at = name.find("Ya"); at != std::string::npos; at = name.find("Ya", at + 2)) {
+        size_t next = at + 2;
+        for (bool more = true; more;) {
+            more = false;
+            for (const char *mark : {"K", "Yb", "YT", "YA"}) if (!name.compare(next, strlen(mark), mark)) { next += strlen(mark); more = true; }
+        }
+        if (next >= name.size() || (name[next] != 'c' && name[next] != 'X')) return true;
+    }
+    return false;
+}
+
 bool plainFunction(const std::string &name) {
     if (starts(name, "_OBJC_")) return false;
     if (starts(name, "_$s")) {
-        for (const char *async : {"YaF", "YaK", "YaA"}) if (name.find(async) != std::string::npos) return false;
+        if (isAsync(name)) return false;
         for (const char *data : {"Mn", "Mp", "Mc", "MV", "VN", "ON", "CN", "WP", "Wl", "Tl", "Tq", "Tn", "QOMQ", "FWC", "Mo", "MF", "Ml", "TL", "Tb", "Tu", "vM", "vr"})
             if (ends(name, data)) return false;
     }
@@ -477,6 +490,20 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (starts(n, "_$s")) for (auto &o : sys.overlays()) if (sys.has(o, n)) return o;
         return "";
     };
+    // Named after a library of the app that only passes it on from the system. Where the system has it, or ours does, that library is put right
+    // itself. What nobody has is treated as if it was asked from the system directly.
+    std::set<std::string> passed;
+    for (auto &e : info.entries) {
+        if (e.format == 4 || eligible(e) || e.ordinal < 1 || e.ordinal > libs.size()) continue;
+        auto library = S.passedOn.find(encore_library_leaf(e.library));
+        if (library == S.passedOn.end()) continue;
+        auto origin = library->second.find(e.name);
+        if (origin == library->second.end() || inExports(e.name)) continue;
+        Import direct = e; direct.library = origin->second;
+        const std::string leaf = encore_library_leaf(direct.library);
+        if (inOverlay(leaf, e.name) || !missingHere(direct, leaf, false) || !movedProvider(direct).empty()) continue;
+        e.library = direct.library; passed.insert(e.name);
+    }
     bool needsSwiftUI = false, needsLocation = false;
 
     std::set<std::string> directOverlays;
@@ -565,9 +592,23 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         e.name = rep; setOrdinal(data, e, compat); report.redirected++;
         return true;
     };
+    // Which property of a type is meant, for key paths. iOS 15 cannot do without: zero says that the program describes it itself.
+    auto trivialProperty = [&](Import &e) {
+        static const std::string rep = "_encore_trivial_property";
+        if (!S.preferHostProviders || !ends(e.name, "MV") || !inExports(rep) || e.name.size() < rep.size()) return false;
+        memset(data.data() + e.nameOffset, 0, e.name.size());
+        memcpy(data.data() + e.nameOffset, rep.data(), rep.size());
+        e.name = rep; setOrdinal(data, e, compat); report.redirected++;
+        return true;
+    };
     for (auto &e : info.entries) {
         if (!eligible(e)) continue;
         const std::string leaf = encore_library_leaf(e.library); const std::string &n = e.name;
+        if (passed.count(n)) {
+            if (asyncStandIn(e) || trivialProperty(e)) continue;
+            setWeak(data, e, true); setOrdinal(data, e, compat); note(report.missingNames, n);
+            continue;
+        }
         if (kSplitOverlays.count(leaf) && S.splitOverlaySymbols.count(n)) { if (e.weak) setWeak(data, e, false); continue; }
         if (std::string back = returnedTo(e); !back.empty()) { setOrdinal(data, e, overlayLeaf(back).empty() ? ordinalOf.at(back) : overlayOrdinal(back)); continue; }
         if (e.weak) {
@@ -580,7 +621,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             if (e.library != S.compatPath && isSystem(e.library) && inExports(n) && !sys.has(e.library, n)) { setOrdinal(data, e, compat); report.redirected++; }
             else if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; }
             // An app for iOS 16 or later calls what was new there without asking, also what it links weakly for its extensions' sake.
-            else if (S.preferHostProviders && e.format != 4 && missingHere(e, leaf, overlay)) { if (!asyncStandIn(e)) note(report.missingNames, n); }
+            else if (S.preferHostProviders && e.format != 4 && missingHere(e, leaf, overlay)) { if (!asyncStandIn(e) && !trivialProperty(e)) note(report.missingNames, n); }
             continue;
         }
         if (e.library == S.compatPath && !inExports(n) && !reexported(n)) {     // from an older compat library
@@ -599,7 +640,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (overlay) { setOrdinal(data, e, overlayOrdinal("/usr/lib/swift/libswift" + leaf + ".dylib")); report.redirected++; continue; }
         if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; continue; }
         if (e.format == 4) continue;                         // nobody has it: its name cannot be changed here
-        if (asyncStandIn(e)) continue;
+        if (asyncStandIn(e) || trivialProperty(e)) continue;
         setWeak(data, e, true); report.weakened++;           // nothing provides it: NULL instead of stopping dyld
         note(report.missingNames, n);
     }
@@ -616,12 +657,13 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             std::string module = mangledModule(e.name);
             auto it = module.empty() ? byLeaf.end() : byLeaf.find(module);
             if (it == byLeaf.end()) it = byLeaf.find("libswift" + module);
-            if (it != byLeaf.end() && it->second != compat) setOrdinal(data, e, it->second);
+            if (it != byLeaf.end() && it->second != compat && !passed.count(e.name)) setOrdinal(data, e, it->second);
         }
         now = encore_parse_imports(data);
         std::vector<uint32_t> candidates;
         for (uint32_t i = 0; i < now.entries.size(); i++) {
             auto &e = now.entries[i];
+            if (e.weak && e.ordinal == compat && passed.count(e.name) && plainFunction(e.name)) { report.standIns++; continue; }     // bound as one already
             if (!e.weak || e.ordinal == compat || e.ordinal < 1 || e.ordinal > now.libraries.size() || !isSystem(e.library)) continue;
             if (!plainFunction(e.name) || inExports(e.name)) continue;
             // iOS 15 lacks whole frameworks that apps tell things at launch (AppIntents, Charts, ActivityKit): there, in all of them.

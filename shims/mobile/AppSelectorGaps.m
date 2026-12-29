@@ -32,10 +32,24 @@ static id gResponder;
 static id (*gOriginal)(id, SEL, SEL);
 static id (*gOriginalClass)(id, SEL, SEL);
 
+// iOS 15 lacks far more than the headers of a newer SDK say. An app that is here was built for an iOS that has every method it
+// sends, so there each of them gets an answer.
+static BOOL sOlder;
+
+// A new object of a class that has no such initializer is still one: made without what the longer initializer would have been told.
+static id plainInit(id self, SEL _cmd) {
+    os_log_error(OS_LOG_DEFAULT, "encore: %{public}s is made without %{public}s", object_getClassName(self), sel_getName(_cmd));
+    return ((id (*)(id, SEL))objc_msgSend)(self, @selector(init));
+}
+static BOOL initializes(SEL selector) {
+    const char *name = sel_getName(selector);
+    return !strncmp(name, "init", 4) && name[4] >= 'A' && name[4] <= 'Z';
+}
+
 // The responder gets a method the first time it is sent.
 static BOOL prepareResponder(SEL selector) {
     if (class_getInstanceMethod(gResponderClass, selector)) return YES;
-    if (!listed(selector)) return NO;
+    if (!listed(selector) && !sOlder) return NO;
     class_addMethod(gResponderClass, selector, (IMP)zeroReply, "v@:");
     return YES;
 }
@@ -49,6 +63,7 @@ static BOOL forwardsItself(id object, SEL selector) {
 }
 
 static id forwardMissing(id self, SEL _cmd, SEL selector) {
+    if (sOlder && initializes(selector) && !forwardsItself(self, selector) && class_addMethod(object_getClass(self), selector, (IMP)plainInit, "@@:")) return self;
     if (prepareResponder(selector) && !forwardsItself(self, selector)) {
         os_log_error(OS_LOG_DEFAULT, "encore: missing method %{public}s on %{public}s", sel_getName(selector),
                      object_getClassName(self));
@@ -58,7 +73,7 @@ static id forwardMissing(id self, SEL _cmd, SEL selector) {
 }
 
 static id forwardMissingClass(id self, SEL _cmd, SEL selector) {
-    if (prepareResponder(selector)) return gResponder;
+    if (prepareResponder(selector) && !(sOlder && forwardsItself(self, selector))) return gResponder;
     return gOriginalClass ? gOriginalClass(self, _cmd, selector) : nil;
 }
 
@@ -173,6 +188,9 @@ static void installAudioPermissions(void) {
 }
 
 static void installMisc(void) {
+    add("CSSearchQuery", "initWithQueryString:queryContext:", ^id(id self, NSString *query, id context) {
+        return ((id (*)(id, SEL, id, id))objc_msgSend)(self, sel_registerName("initWithQueryString:attributes:"), query, @[]);
+    }, "@@:@@", NO);
     installAudioPermissions();
     add("PKToolPicker", "initWithToolItems:", ^id(id self, NSArray *items) {
         return ((id (*)(id, SEL))objc_msgSend)(self, sel_registerName("init"));
@@ -217,6 +235,7 @@ static void installAppSelectorGaps(void) {
     objc_registerClassPair(responder);
     gResponder = class_createInstance(responder, 0);
     gResponderClass = responder;
+    sOlder = kCFCoreFoundationVersionNumber < 1900;         // iOS 16.0 is 1946
     SEL forwarding = sel_registerName("forwardingTargetForSelector:");
     Method instance = class_getInstanceMethod(object, forwarding);
     if (instance) gOriginal = (id (*)(id, SEL, SEL))method_setImplementation(instance, (IMP)forwardMissing);

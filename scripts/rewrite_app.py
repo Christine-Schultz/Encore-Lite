@@ -268,7 +268,7 @@ def plain_function_name(name):
     if name.startswith('_OBJC_'):
         return False
     if name.startswith('_$s'):
-        if any(tag in name for tag in ('YaF', 'YaK', 'YaA')):
+        if re.search(r'Ya(?:K|Yb|YT|YA)*(?![KcX]|Yb|YT|YA)', name):     # async itself, not only given an async function
             return False
         if name.endswith(_DATA_SUFFIXES):
             return False

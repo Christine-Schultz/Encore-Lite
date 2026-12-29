@@ -153,3 +153,15 @@ extension Locale.Region { @_silgen_name("$s10Foundation6LocaleV6RegionV16debugDe
 extension Locale.Script { @_silgen_name("$s10Foundation6LocaleV6ScriptV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
 extension Locale.Subdivision { @_silgen_name("$s10Foundation6LocaleV11SubdivisionV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
 extension Locale.Variant { @_silgen_name("$s10Foundation6LocaleV7VariantV16debugDescriptionSSvg") public func encoreDebug() -> String { identifier } }
+
+#if ENCORE_IOS15
+// Image can be shared since iOS 16.
+import CoreTransferable
+public struct EncorePicture: Transferable {
+    let value: Image
+    public static var transferRepresentation: some TransferRepresentation {
+        DataRepresentation<EncorePicture>(contentType: .png, exporting: { picture in await MainActor.run { ImageRenderer(content: picture.value).uiImage?.pngData() ?? Data() } },
+                                          importing: { EncorePicture(value: Image(uiImage: UIImage(data: $0) ?? UIImage())) })
+    }
+}
+#endif

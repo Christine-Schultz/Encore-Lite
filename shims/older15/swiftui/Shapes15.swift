@@ -141,3 +141,64 @@ extension Gradient {
         public static let perceptual = ColorSpace(kind: 1)
     }
 }
+
+// MARK: - The gradient of a color
+
+@usableFromInline class AnyGradientBox: @unchecked Sendable {
+    let gradient: Gradient
+    init(_ gradient: Gradient) { self.gradient = gradient }
+}
+@frozen public struct AnyGradient: Hashable, ShapeStyle, @unchecked Sendable {
+    var provider: AnyGradientBox
+    public init(_ gradient: Gradient) { provider = AnyGradientBox(gradient) }
+    private var linear: LinearGradient { LinearGradient(gradient: provider.gradient, startPoint: .top, endPoint: .bottom) }
+    public func _apply(to shape: inout _ShapeStyle_Shape) { linear._apply(to: &shape) }
+    public static func _apply(to type: inout _ShapeStyle_ShapeType) { LinearGradient._apply(to: &type) }
+    public static func == (a: Self, b: Self) -> Bool { a.provider.gradient == b.provider.gradient }
+    public func hash(into hasher: inout Hasher) { hasher.combine(provider.gradient.stops.count) }      // Gradient cannot be hashed there
+    public func colorSpace(_ space: Gradient.EncoreSwiftUI16::ColorSpace) -> EncoreSwiftUI16::AnyGradient { self }
+}
+extension Gradient { public func colorSpace(_ space: Gradient.EncoreSwiftUI16::ColorSpace) -> EncoreSwiftUI16::AnyGradient { EncoreSwiftUI16::AnyGradient(self) } }
+extension Color {
+    public var gradient: EncoreSwiftUI16::AnyGradient {
+        // iOS 16 goes from a somewhat lighter shade to the color itself.
+        var (h, s, b, a) = (CGFloat(0), CGFloat(0), CGFloat(0), CGFloat(0))
+        guard UIColor(self).getHue(&h, saturation: &s, brightness: &b, alpha: &a) else { return EncoreSwiftUI16::AnyGradient(Gradient(colors: [self, self])) }
+        return EncoreSwiftUI16::AnyGradient(Gradient(colors: [Color(hue: h, saturation: s * 0.8, brightness: min(b * 1.08 + 0.03, 1), opacity: a), self]))
+    }
+}
+@frozen public struct _AnyLinearGradient: ShapeStyle {
+    @usableFromInline var gradient: EncoreSwiftUI16::AnyGradient
+    @usableFromInline var startPoint: UnitPoint
+    @usableFromInline var endPoint: UnitPoint
+    @inlinable init(gradient: EncoreSwiftUI16::AnyGradient, startPoint: UnitPoint, endPoint: UnitPoint) { (self.gradient, self.startPoint, self.endPoint) = (gradient, startPoint, endPoint) }
+    public func _apply(to shape: inout _ShapeStyle_Shape) { LinearGradient(gradient: gradient.provider.gradient, startPoint: startPoint, endPoint: endPoint)._apply(to: &shape) }
+    public static func _apply(to type: inout _ShapeStyle_ShapeType) { LinearGradient._apply(to: &type) }
+}
+@frozen public struct _AnyRadialGradient: ShapeStyle {
+    @usableFromInline var gradient: EncoreSwiftUI16::AnyGradient
+    @usableFromInline var center: UnitPoint
+    @usableFromInline var startRadius: CGFloat
+    @usableFromInline var endRadius: CGFloat
+    @inlinable init(gradient: EncoreSwiftUI16::AnyGradient, center: UnitPoint, startRadius: CGFloat, endRadius: CGFloat) { (self.gradient, self.center, self.startRadius, self.endRadius) = (gradient, center, startRadius, endRadius) }
+    public func _apply(to shape: inout _ShapeStyle_Shape) { RadialGradient(gradient: gradient.provider.gradient, center: center, startRadius: startRadius, endRadius: endRadius)._apply(to: &shape) }
+    public static func _apply(to type: inout _ShapeStyle_ShapeType) { RadialGradient._apply(to: &type) }
+}
+@frozen public struct _AnyEllipticalGradient: ShapeStyle {
+    @usableFromInline var gradient: EncoreSwiftUI16::AnyGradient
+    @usableFromInline var center: UnitPoint
+    @usableFromInline var startRadiusFraction: CGFloat
+    @usableFromInline var endRadiusFraction: CGFloat
+    @inlinable init(gradient: EncoreSwiftUI16::AnyGradient, center: UnitPoint = .center, startRadiusFraction: CGFloat, endRadiusFraction: CGFloat) { (self.gradient, self.center, self.startRadiusFraction, self.endRadiusFraction) = (gradient, center, startRadiusFraction, endRadiusFraction) }
+    public func _apply(to shape: inout _ShapeStyle_Shape) { EllipticalGradient(gradient: gradient.provider.gradient, center: center, startRadiusFraction: startRadiusFraction, endRadiusFraction: endRadiusFraction)._apply(to: &shape) }
+    public static func _apply(to type: inout _ShapeStyle_ShapeType) { EllipticalGradient._apply(to: &type) }
+}
+@frozen public struct _AnyAngularGradient: ShapeStyle {
+    @usableFromInline var gradient: EncoreSwiftUI16::AnyGradient
+    @usableFromInline var center: UnitPoint
+    @usableFromInline var startAngle: Angle
+    @usableFromInline var endAngle: Angle
+    @usableFromInline init(gradient: EncoreSwiftUI16::AnyGradient, center: UnitPoint, startAngle: Angle, endAngle: Angle) { (self.gradient, self.center, self.startAngle, self.endAngle) = (gradient, center, startAngle, endAngle) }
+    public func _apply(to shape: inout _ShapeStyle_Shape) { AngularGradient(gradient: gradient.provider.gradient, center: center, startAngle: startAngle, endAngle: endAngle)._apply(to: &shape) }
+    public static func _apply(to type: inout _ShapeStyle_ShapeType) { AngularGradient._apply(to: &type) }
+}

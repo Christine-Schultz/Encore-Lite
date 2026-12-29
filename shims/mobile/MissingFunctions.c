@@ -395,13 +395,28 @@ static uintptr_t emptyCollectionSingleton(char kind) {
     return 0;
 }
 
+// As in tweak/patcher/rewrite.cpp: async itself, not only given an async function ("YaKc").
+static bool isAsync(const char *name) {
+    static const char *const marks[] = {"K", "Yb", "YT", "YA"};
+    for (const char *at = strstr(name, "Ya"); at; at = strstr(at + 2, "Ya")) {
+        const char *next = at + 2;
+        for (bool more = true; more;) {
+            more = false;
+            for (size_t i = 0; i < sizeof marks / sizeof *marks; i++)
+                if (!strncmp(next, marks[i], strlen(marks[i]))) { next += strlen(marks[i]); more = true; }
+        }
+        if (*next != 'c' && *next != 'X') return true;
+    }
+    return false;
+}
+
 // Returns the empty immortal singleton for missing Swift getters/functions whose direct return type
 // is non-optional Swift.Set, Swift.Array, or Swift.Dictionary, or 0 otherwise.
 static uintptr_t fallbackResult(const char *name) {
     size_t n = strlen(name);
     if (n <= 4 || strncmp(name, "_$s", 3)) return 0;
     if (endsWith(name, n, "Ma")) return (uintptr_t)(encoreEmptyTupleMetadata + sizeof(void *));
-    if (strstr(name, "YaF") || strstr(name, "YaK") || strstr(name, "YaA")) return 0;
+    if (isAsync(name)) return 0;
 
     enum { kNone, kGetter, kFunc } mode = kNone;
     size_t sigEnd = n;
@@ -539,7 +554,7 @@ static bool eligible(const char *name, bool relinked) {
     size_t n = strlen(name);
     if (relinked && strncmp(name, "_$s", 3)) return strncmp(name, "_OBJC_", 6) != 0;   // C functions
     if (strncmp(name, "_$s", 3)) return false;
-    if (strstr(name, "YaF") || strstr(name, "YaK") || strstr(name, "YaA")) return false;
+    if (isAsync(name)) return false;
     static const char *const nonFunction[] = {"Mn", "Mp", "Mc", "MV", "VN", "ON", "CN", "WP", "Wl", "Tl", "Tq",
                                               "Tn", "QOMQ", "Mo", "MF", "Ml", "TL", "Tb", "Tu", "vM", "vr"};
     for (size_t i = 0; i < sizeof nonFunction / sizeof *nonFunction; i++) {

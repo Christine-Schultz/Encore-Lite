@@ -46,6 +46,8 @@ struct RewriteSettings {
     std::vector<std::string> reexportedLibraries;            // by the compat library
     std::unordered_set<std::string> catalog;                 // "leaf\tsymbol"
     std::string runtimeHooks;                                // the section this system's Swift reads replacements from; empty: leave it
+    // Of the app at hand: what its own libraries pass on from the system, symbol by symbol (encore_parse_reexports): library, name, where from.
+    mutable std::map<std::string, std::map<std::string, std::string>> passedOn;
     bool preferHostProviders = false;                        // route moved symbols to this OS's overlays before Encore
 };
 

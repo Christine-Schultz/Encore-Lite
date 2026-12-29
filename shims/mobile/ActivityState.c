@@ -1,3 +1,4 @@
+#ifndef ENCORE_IOS15     // the whole module is made there (scripts/inert_module.py)
 // ActivityState.pending (iOS 17) does not exist on iOS 16. Clients compare an
 // activity's state tag with this enum-case constant; no iOS 16 state has this
 // tag, so an activity is never reported as pending.
@@ -8,3 +9,4 @@ const int32_t encoreActivityStatePending __asm__("_$s11ActivityKit0A5StateO7pend
 // ActivityState.stale (iOS 16.2), the same way.
 __attribute__((visibility("default")))
 const int32_t encoreActivityStateStale __asm__("_$s11ActivityKit0A5StateO5staleyA2CmFWC") = 0x7ffffffe;
+#endif
