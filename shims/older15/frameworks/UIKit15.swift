@@ -36,7 +36,7 @@ extension UISheetPresentationController.Detent {
     public typealias EncoreResolver = (any UISheetPresentationControllerDetentResolutionContext) -> CGFloat?
     @_silgen_name("$sSo35UISheetPresentationControllerDetentC5UIKitE6custom10identifier8resolverABSo0abcD10IdentifieraSg_12CoreGraphics7CGFloatVSgSo0abcD17ResolutionContext_pctFZ")
     public class func encoreCustom(identifier: UISheetPresentationController.Detent.Identifier?, resolver: @escaping EncoreResolver) -> UISheetPresentationController.Detent {
-        typealias Make = @convention(c) (AnyClass, Selector, NSString?, @convention(block) (AnyObject) -> CGFloat) -> UISheetPresentationController.Detent
+        typealias Make = @convention(c) (AnyClass, Selector, NSString?, @escaping @convention(block) (AnyObject) -> CGFloat) -> UISheetPresentationController.Detent
         let selector = NSSelectorFromString("customDetentWithIdentifier:resolver:")
         guard let method = class_getClassMethod(UISheetPresentationController.Detent.self, selector) else { return .medium() }
         return unsafeBitCast(method_getImplementation(method), to: Make.self)(UISheetPresentationController.Detent.self, selector, identifier.map { $0.rawValue as NSString }) {

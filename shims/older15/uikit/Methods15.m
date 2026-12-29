@@ -5,14 +5,18 @@
 #import <UserNotifications/UserNotifications.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#include <dlfcn.h>
 
 static void add(const char *className, const char *selector, id block, const char *types, BOOL onClass) {
     Class cls = objc_getClass(className);
     if (!cls) return;
     if (onClass) cls = object_getClass(cls);
     SEL sel = sel_registerName(selector);
-    if (class_getInstanceMethod(cls, sel)) return;
+    // What the system or the app has stays. A method without an image is one of ours (shims/mobile/UIKitSelectors.m): it only remembers.
+    Method there = class_getInstanceMethod(cls, sel); Dl_info info;
+    if (there && dladdr((const void *)method_getImplementation(there), &info)) return;
     IMP imp = imp_implementationWithBlock(block);
+    if (there) { method_setImplementation(there, imp); return; }
     if (!class_addMethod(cls, sel, imp, types)) imp_removeBlock(imp);
 }
 

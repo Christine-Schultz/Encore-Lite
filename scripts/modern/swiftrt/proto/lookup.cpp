@@ -205,6 +205,10 @@ unsigned features(NodePointer node, unsigned depth = 0) {
   case Node::Kind::SendingResultFunctionType:
   case Node::Kind::Sending:
   case Node::Kind::NonIsolatedCallerFunctionType:
+#ifdef ENCORE_IOS15
+  case Node::Kind::UniqueExtendedExistentialTypeShapeSymbolicReference:
+  case Node::Kind::NonUniqueExtendedExistentialTypeShapeSymbolicReference:
+#endif
     found = NeedsResolver;
     break;
   case Node::Kind::DependentGenericParamType:
@@ -221,6 +225,9 @@ unsigned features(NodePointer node, unsigned depth = 0) {
 bool mayNeedResolver(const char *name, size_t len) {
   for (size_t i = 0; i < len;) {
     unsigned char c = (unsigned char)name[i];
+#ifdef ENCORE_IOS15     // a protocol type with constraints (any P<T>): iOS 16 is the first to know it
+    if (c == 0x0a || c == 0x0b) return true;
+#endif
     if (c >= 0x01 && c <= 0x17) { i += 5; continue; }
     if (c >= 0x18 && c <= 0x1f) { i += 9; continue; }
     if (c == '$') return true;
@@ -529,6 +536,7 @@ public:
 
   TypeLookupErrorOr<BuiltType> createSymbolicExtendedExistentialType(NodePointer shapeNode,
                                                                      llvm::ArrayRef<BuiltType> genArgs) const {
+#ifndef ENCORE_IOS15
     using GetShape = const ExtendedExistentialTypeShape *(*)(
         const NonUniqueExtendedExistentialTypeShape *);
     using GetMetadata = const void *(*)(const ExtendedExistentialTypeShape *, const void *const *);
@@ -538,6 +546,15 @@ public:
         dlsym(RTLD_DEFAULT, "swift_getExtendedExistentialTypeMetadata_unique"));
     if (!getShape || !getMetadata)
       return TypeLookupError("extended existential metadata is unavailable on this runtime");
+#endif
+#ifdef ENCORE_IOS15     // compat.c makes the same type without its constraints, from either kind of shape
+    bool isUnique = shapeNode->getKind() == Node::Kind::UniqueExtendedExistentialTypeShapeSymbolicReference;
+    const void *metadata = isUnique
+        ? (const void *)swift_getExtendedExistentialTypeMetadata_unique(reinterpret_cast<const ExtendedExistentialTypeShape *>(shapeNode->getIndex()), nullptr)
+        : (const void *)swift_getExtendedExistentialTypeMetadata(reinterpret_cast<const NonUniqueExtendedExistentialTypeShape *>(shapeNode->getIndex()), nullptr);
+    if (!metadata) return TypeLookupError("the protocols of an existential");
+    return BuiltType(metadata);
+#else
     const ExtendedExistentialTypeShape *shape;
     if (shapeNode->getKind() == Node::Kind::UniqueExtendedExistentialTypeShapeSymbolicReference)
       shape = reinterpret_cast<const ExtendedExistentialTypeShape *>(shapeNode->getIndex());
@@ -555,6 +572,7 @@ public:
         return TypeLookupError("existential with conformance arguments");
     }
     return BuiltType(getMetadata(shape, keys.data()));
+#endif
   }
 
   TypeLookupErrorOr<BuiltType> createBuiltinType(StringRef, StringRef mangledName) const {

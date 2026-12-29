@@ -63,9 +63,7 @@ extension UIHostingConfiguration where Background == EmptyView {
         addSubview(host.view)
         NSLayoutConstraint.activate([host.view.topAnchor.constraint(equalTo: topAnchor), host.view.bottomAnchor.constraint(equalTo: bottomAnchor),
                                      host.view.leadingAnchor.constraint(equalTo: leadingAnchor), host.view.trailingAnchor.constraint(equalTo: trailingAnchor)])
-        // A cell stands anywhere on the screen: the safe area is not its business. iOS 15 has only a private switch for it.
-        let selector = NSSelectorFromString("_setDisableSafeArea:")
-        if host.responds(to: selector) { host.setValue(true, forKey: "_disableSafeArea") }
+        host._disableSafeArea = true            // a cell stands anywhere on the screen: the safe area is not its business
     }
     required init?(coder: NSCoder) { fatalError() }
     override func didMoveToWindow() {

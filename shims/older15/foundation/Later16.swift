@@ -1,5 +1,6 @@
 // The smaller things that Foundation got with iOS 16 and that apps use.
 import Foundation
+import _StringProcessing
 
 // MARK: - Reading and writing a URL as text
 
@@ -262,4 +263,20 @@ extension Foundation::FormatStyle where Self == Date.VerbatimFormatStyle {
     public static func verbatim(_ format: Date.FormatString, locale: Locale? = nil, timeZone: TimeZone, calendar: Calendar) -> Date.VerbatimFormatStyle {
         Date.VerbatimFormatStyle(format: format, locale: locale, timeZone: timeZone, calendar: calendar)
     }
+}
+
+// MARK: - Dates and numbers in a regular expression
+
+extension RegexComponent where Self == Date.ISO8601FormatStyle {
+    public static func iso8601WithTimeZone(includingFractionalSeconds: Bool = false, dateSeparator: Date.ISO8601FormatStyle.DateSeparator = .dash, dateTimeSeparator: Date.ISO8601FormatStyle.DateTimeSeparator = .standard,
+                                           timeSeparator: Date.ISO8601FormatStyle.TimeSeparator = .colon, timeZoneSeparator: Date.ISO8601FormatStyle.TimeZoneSeparator = .omitted) -> Date.ISO8601FormatStyle {
+        Date.ISO8601FormatStyle(dateSeparator: dateSeparator, dateTimeSeparator: dateTimeSeparator, timeZoneSeparator: timeZoneSeparator, timeZone: TimeZone(secondsFromGMT: 0)!)
+            .year().month().day().timeZone(separator: timeZoneSeparator).time(includingFractionalSeconds: includingFractionalSeconds).timeSeparator(timeSeparator)
+    }
+}
+extension RegexComponent where Self == Decimal.FormatStyle.Currency {
+    public static func localizedCurrency(code: Locale.Currency, locale: Locale) -> Decimal.FormatStyle.Currency { Decimal.FormatStyle.Currency(code: code.identifier, locale: locale) }
+}
+extension RegexComponent where Self == Decimal.FormatStyle {
+    public static func localizedDecimal(locale: Locale) -> Decimal.FormatStyle { Decimal.FormatStyle(locale: locale) }
 }

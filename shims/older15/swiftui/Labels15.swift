@@ -133,7 +133,7 @@ extension HorizontalAlignment {
     public var transform: (Key.Value) -> Background
     public var alignment: Alignment
     @inlinable public init(alignment: Alignment, @ViewBuilder transform: @escaping (Key.Value) -> Background) { (self.alignment, self.transform) = (alignment, transform) }
-    public func body(content: Content) -> some View { content.background(Key._delay { value in value._force { EncoreAligned(alignment: alignment, content: transform($0)) } }) }
+    public func body(content: Content) -> some View { Key._delay { value in content.background(value._force { EncoreAligned(alignment: alignment, content: transform($0)) }) } }
 }
 private struct EncoreAligned<Content: View>: View {
     let alignment: Alignment, content: Content

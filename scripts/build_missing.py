@@ -179,8 +179,7 @@ def compile_objects(work, modern=False, ios15=False):
         # frameworks/AppIntentsLookup.c; iOS 15 has no AppIntents framework, so export the
         # decoder under the hook's own name directly and let it override compat.c's weak stub.
         private = ['-DSWIFT_INLINE_NAMESPACE=__encore', '-fvisibility-inlines-hidden']
-        if not ios15:
-            private.append('-Dencore_resolve_type_name=encore_decode_type_name')
+        private.append('-DENCORE_IOS15' if ios15 else '-Dencore_resolve_type_name=encore_decode_type_name')
         if os.environ.get('ENCORE_CHECK_CONFORMANCES'):     # a test build, linked with something that writes differences down
             private.append('-DENCORE_CHECK_CONFORMANCES')
         support, demangling = rt / 'stdlib/public/LLVMSupport', rt / 'lib/Demangling'

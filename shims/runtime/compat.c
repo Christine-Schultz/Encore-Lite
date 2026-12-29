@@ -501,12 +501,19 @@ __attribute__((visibility("default"))) const void *swift_getExtendedExistentialT
 __attribute__((visibility("default"))) const void *swift_getExtendedExistentialTypeMetadata_unique(const void *shape, const void *const *arguments) { return enc_plain_existential(shape, 1); }
 #endif
 
+// Hook libswiftCore's swift_getTypeByMangledName: see enc_hook_type_by_name.
+typedef struct { uintptr_t word[4]; } enc_type_lookup;
+typedef enc_type_lookup (*enc_fn_type_by_name)(size_t, const char *, size_t, const void *const *, const void *, const void *);
+static enc_fn_type_by_name g_enc_orig_type_by_name;
+
 static const char *encore_translate_mangled(const char *name, size_t len, size_t *out_len) {
     *out_len = len;
     if (!name || !len) return name;
 #ifdef ENCORE_IOS15
-    size_t plain = 0; const char *simple = enc_plain_existentials(name, len, &plain);
-    if (simple) { name = simple; *out_len = len = plain; }
+    if (!g_enc_orig_type_by_name) {                 // with the hook, the names go to lookup.cpp first
+        size_t plain = 0; const char *simple = enc_plain_existentials(name, len, &plain);
+        if (simple) { name = simple; *out_len = len = plain; }
+    }
 #endif
     // A type that does not exist on this iOS version resolves to () where it is
     // a generic argument or tuple element, and the whole name becomes () where
@@ -704,10 +711,6 @@ static void enc_note_failed_name(const char *name, size_t len, int translated) {
 // std::function substitution callbacks by address) returning
 // TypeLookupErrorOr<TypeInfo>, which is 32 bytes and therefore returned through
 // x8, exactly like this C struct.
-typedef struct { uintptr_t word[4]; } enc_type_lookup;
-typedef enc_type_lookup (*enc_fn_type_by_name)(size_t, const char *, size_t, const void *const *, const void *, const void *);
-static enc_fn_type_by_name g_enc_orig_type_by_name;
-
 // Names iOS 16 cannot decode (parameter packs and newer operators) are resolved
 // by scripts/modern/swiftrt/proto/lookup.cpp, which replaces this weak default
 // in builds that include it.
@@ -723,6 +726,10 @@ static enc_type_lookup enc_hook_type_by_name(size_t request, const char *name, s
     const char *tname = encore_translate_mangled(name, len, &tlen);
     enc_type_lookup result;
     if (encore_resolve_type_name(request, tname, tlen, args, substitution, 0, &result)) return result;
+#ifdef ENCORE_IOS15
+    size_t plain = 0; const char *simple = enc_plain_existentials(tname, tlen, &plain);
+    if (simple) { tname = simple; tlen = plain; }
+#endif
     enc_type_lookup system = g_enc_orig_type_by_name(request, tname, tlen, args, substitution, witnesses);
     // word[3] is the tag: 1 is a TypeLookupError.
     if ((system.word[3] & 0xff) == 1 && encore_resolve_type_name(request, tname, tlen, args, substitution, 1, &result)) return result;
