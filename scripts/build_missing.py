@@ -261,7 +261,7 @@ def compile_objects(work, modern=False, ios15=False):
             for source in ('EditMenu15.m', 'Classes15.m', 'Methods15.m'):
                 c('../older15/uikit/' + source)
             module('EncoreStoreValue', ROOT / 'shims/older15/frameworks/stub/StoreValue.swift', 'StoreKit')
-            for source, abi in (('StoreKit15', 'StoreKit'), ('StoreValue15', 'StoreKit'), ('Hashing15', 'CoreMedia'), ('AVFoundation15', 'AVFoundation'), ('FileTypes15', 'UniformTypeIdentifiers'), ('UIKit15', 'UIKit'), ('Paths15', 'CoreGraphics'), ('FamilyFilter', None)):
+            for source, abi in (('StoreKit15', 'StoreKit'), ('StoreValue15', 'StoreKit'), ('Hashing15', 'CoreMedia'), ('AVFoundation15', 'AVFoundation'), ('FileTypes15', 'UniformTypeIdentifiers'), ('Compression15', 'Compression'), ('UIKit15', 'UIKit'), ('Paths15', 'CoreGraphics'), ('FamilyFilter', None)):
                 sw('Encore' + source, ['../older15/frameworks/%s.swift' % source], 'older15-%s.o' % source, abi, extra=checks_off + noauto + ['-suppress-warnings', '-enable-experimental-feature', 'ModuleSelector'])
             for name, source, abi in (('EncoreLock15', 'runtime/Lock16.swift', 'os'), ('EncoreTransferable15', 'transferable/Transferable15.swift', 'CoreTransferable'),
                                       ('EncorePhotos15', 'photos/PhotosPicker15.swift', '_PhotosUI_SwiftUI')):

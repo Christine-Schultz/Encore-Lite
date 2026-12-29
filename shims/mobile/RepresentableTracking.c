@@ -52,6 +52,38 @@ bool encoreRepresentableSlots(bool controller, intptr_t *update, intptr_t *disma
     return true;
 }
 
+#ifdef ENCORE_IOS15
+// sizeThatFits(_:uiView:context:) came with iOS 16: iOS 15's protocol has no place for it, and its runtime leaves the program's out of
+// the table. The conformance still has it, as the first of its functions that is for a requirement iOS 15 does not know (the other is
+// _layoutOptions). What iOS 15 asks instead is _overrideSizeThatFits, whose place in the table this also gives.
+extern const char encoreTrackedViewOverride[];
+__asm__(".text\n.p2align 2\n.globl _encoreOriginalViewOverride\n_encoreOriginalViewOverride:\n"
+        "adrp x16, _encoreRepresentableTarget@PAGE\nldr x16, [x16, _encoreRepresentableTarget@PAGEOFF]\nbr x16\n");
+static const void *sizeOf(const int32_t *conformance) {
+    const uint32_t flags = (uint32_t)conformance[3];
+    if (!(flags >> 16 & 1)) return 0;                       // no functions listed by requirement
+    const int32_t *next = conformance + 4;
+    if (flags >> 6 & 1) next++;                             // the context of a retroactive conformance
+    next += (flags >> 8 & 0xff) * 3;                        // conditional requirements
+    const uint32_t count = (uint32_t)*next++;
+    for (uint32_t i = 0; i < count && count < 64; i++, next += 2) {
+        const char *where = (const char *)next + (next[0] & ~1);
+        const void *requirement = next[0] & 1 ? *(const void *const *)where : where;
+        if (!requirement && next[1]) return (const char *)(next + 1) + next[1];
+    }
+    return 0;
+}
+bool encoreRepresentableOverride(const void *const *table, intptr_t *slot, const void **size, const void **tracked) {
+    static const void *requirement;
+    if (!requirement) requirement = dlsym(dlopen("/System/Library/Frameworks/SwiftUI.framework/SwiftUI", RTLD_LAZY | RTLD_NOLOAD),
+                                          VIEW "P21_overrideSizeThatFits_2in6uiViewySo6CGSizeVz_AA09_ProposedF0V0C4TypeQztFTq");
+    if (!requirement || !found[0].base || !(*size = sizeOf(table[0]))) return false;
+    *slot = ((const char *)requirement - (const char *)found[0].base) / 8;
+    *tracked = encoreTrackedViewOverride;
+    return true;
+}
+#endif
+
 bool encoreRepresentableSizeSlot(intptr_t *size, const void **fitted) {
     if (!found[0].base || !foundSize) return false;
     *size = ((const char *)foundSize - (const char *)found[0].base) / 8;

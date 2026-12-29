@@ -134,7 +134,7 @@ class Writer:
                 self.count(node)
                 continue
             name = self.name(node)
-            if context == 'file' and name in self.skip or '%s.%s' % (extended, name) in self.skip:
+            if context == 'file' and name in self.skip or '%s.%s' % (extended, name) in self.skip or '%s.%s' % (re.split('[.:]+', extended)[-1], name) in self.skip:
                 self.count(node)
                 continue
             keep = [a for a in (self.clean(a).strip() for a in node.attributes) if re.match(r'@(?:propertyWrapper|dynamicMemberLookup|dynamicCallable|resultBuilder|frozen|objc|globalActor|discardableResult|_disfavoredOverload|MainActor|preconcurrency|_silgen_name)', a)]
@@ -144,6 +144,9 @@ class Writer:
                 target = name
                 if node.kind == 'extension':
                     m = re.match(r'.*?extension\s+([\w.:]+)', line)
+                    if m and 'extension.' + re.split(r'[.:]+', m[1])[-1] in self.skip and ' : ' not in line.split('{')[0].split(' where ')[0]:
+                        self.count(node)
+                        continue
                     target = re.sub(r'\w+::', '', m[1]) if m else ''
                     target = target.split('.', 1)[1] if target.split('.')[0] in (self.module, 'Swift', 'SwiftUI', 'SwiftUICore', 'Foundation') and '.' in target else target
                 self.emit(pre + line, ident)

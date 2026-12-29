@@ -22,7 +22,13 @@ private func representableSlots(_ controller: Bool, _ update: UnsafeMutablePoint
 private func representableSizeSlot(_ size: UnsafeMutablePointer<Int>, _ fitted: UnsafeMutablePointer<UnsafeRawPointer?>) -> Bool
 @_silgen_name("encoreSetRepresentableTarget") private func setTarget(_ function: UnsafeRawPointer?)
 
-private struct Original { let update, dismantle: UnsafeRawPointer?; var size: UnsafeRawPointer? }
+#if ENCORE_IOS15
+@_silgen_name("encoreRepresentableOverride")
+private func representableOverride(_ table: WitnessTable, _ slot: UnsafeMutablePointer<Int>, _ size: UnsafeMutablePointer<UnsafeRawPointer?>,
+                                   _ tracked: UnsafeMutablePointer<UnsafeRawPointer?>) -> Bool
+#endif
+
+private struct Original { let update, dismantle: UnsafeRawPointer?; var size, override: UnsafeRawPointer? }
 private let lock = NSLock()
 private var originals: [UnsafeRawPointer: Original] = [:]
 
@@ -52,6 +58,13 @@ private func track(_ table: WitnessTable, controller: Bool, fitted: Bool = false
         saved.size = table[size]
         table[size] = replacement
     }
+    #if ENCORE_IOS15
+    var measured: UnsafeRawPointer?
+    if !controller, representableOverride(table, &size, &measured, &replacement) {
+        (saved.size, saved.override) = (measured, table[size])
+        table[size] = replacement
+    }
+    #endif
     originals[UnsafeRawPointer(table)] = saved
     table[dismantle] = tracked.1
     table[update] = tracked.0
@@ -62,6 +75,7 @@ private func track(_ table: WitnessTable, controller: Bool, fitted: Bool = false
 @MainActor private final class LastUpdate {
     var pass = 0
     var repeatUpdate: (() -> Void)?
+    var measure: ((ProposedViewSize) -> CGSize?)?           // iOS 15 only
 
     static var key: UInt8 = 0
     static func of(_ object: AnyObject, _ table: WitnessTable) -> LastUpdate {
@@ -93,6 +107,7 @@ private func track(_ table: WitnessTable, controller: Bool, fitted: Bool = false
     func stop() {
         pass += 1
         repeatUpdate = nil
+        measure = nil
     }
 }
 
@@ -120,6 +135,15 @@ extension UIViewRepresentable {
     @MainActor public func encoreUpdate(_ uiView: UIViewType, context: Context) {
         let table = Self.table
         guard let original = original(table) else { return }
+        #if ENCORE_IOS15
+        if let size = original.size {
+            LastUpdate.of(uiView, table).measure = { [weak uiView] proposal in
+                guard let uiView else { return nil }
+                setTarget(size)
+                return originalSize(proposal, uiView: uiView, context: context)
+            }
+        }
+        #endif
         LastUpdate.of(uiView, table).run {
             setTarget(original.update)
             originalUpdate(uiView, context: context)
@@ -139,6 +163,23 @@ extension UIViewRepresentable {
         setTarget(original.dismantle)
         originalDismantle(uiView, coordinator: coordinator)
     }
+
+    #if ENCORE_IOS15
+    @_silgen_name("encoreOriginalViewOverride")
+    @MainActor private func originalOverride(_ size: inout CGSize, in proposed: _ProposedSize, uiView: UIViewType)
+    /// What iOS 15 asks for a view's size. The program answers with iOS 16's function, if it has an answer.
+    @_silgen_name("encoreTrackedViewOverride")
+    @MainActor public func encoreOverride(_ size: inout CGSize, in proposed: _ProposedSize, uiView: UIViewType) {
+        let table = Self.table
+        guard let original = original(table) else { return }
+        let proposal = withUnsafeBytes(of: proposed) { bytes -> ProposedViewSize in       // two optional numbers
+            ProposedViewSize(width: bytes[8] == 0 ? bytes.load(as: CGFloat.self) : nil, height: bytes[24] == 0 ? bytes.load(fromByteOffset: 16, as: CGFloat.self) : nil)
+        }
+        if let own = LastUpdate.of(uiView, table).measure?(proposal) { size = own; return }
+        setTarget(original.override)
+        originalOverride(&size, in: proposed, uiView: uiView)
+    }
+    #endif
 
     @_silgen_name("encoreOriginalViewSize")
     @MainActor private func originalSize(_ proposal: ProposedViewSize, uiView: UIViewType, context: Context) -> CGSize?
