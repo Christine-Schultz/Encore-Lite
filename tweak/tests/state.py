@@ -323,7 +323,7 @@ def stopped(phone):
     assert (path / 'App').read_bytes() == before and not (phone.state / 'working.plist').exists()
     assert not list((phone.root / 'private/var/tmp').glob('encore-patch-*')) and not list(phone.choices.iterdir())
     assert phone.log.read_text().count('decrypting') == 1, 'it was tried again'
-    phone.app('B')
+    newer(phone, 'B')
     (phone.choices / 'com.example.b').write_text('stop')        # before its turn
     whole(phone, 'another app')
     assert phone.log.read_text().count('decrypting') == 1 and 'com.example.b' in plistlib.loads((phone.state / 'skip.plist').read_bytes())
