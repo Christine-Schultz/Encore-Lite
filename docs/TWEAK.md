@@ -4,7 +4,7 @@
 It is published at <https://repo.px86.dev>. The iOS 27 SwiftUI family is Apple's code, so it is not part of the package: apps
 that need it are adapted for iOS 16's SwiftUI, and may not work.
 
-It needs iOS 16.0 to 16.7 on any chip (or iOS 17.0 to 17.3.1, rootless or RootHide: [IOS17.md](IOS17.md); or iOS 15.6, RootHide: [IOS15.md](IOS15.md)), a rootful (`iphoneos-arm`), rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak,
+It needs iOS 16.0 to 16.7 on any chip (or iOS 17.0 to 17.3.1, rootless or RootHide: [IOS17.md](IOS17.md); or iOS 15, any jailbreak: [IOS15.md](IOS15.md)), a rootful (`iphoneos-arm`), rootless (`iphoneos-arm64`) or RootHide (`iphoneos-arm64e`) jailbreak,
 ElleKit 1.2 or later, and AppSync Unified. Older ElleKit breaks a system function on iOS 16 with an A12 or later, and adapted apps end at launch.
 The names of the packages say which jailbreak they are for, not which chip. Only the iPhone X with iOS 16.7
 has been tested; for the others it was checked that the code uses nothing they lack (`tweak/tests/instructions.py`, and the exports of iOS 16.0.3 and 16.1).
@@ -18,23 +18,23 @@ If Sileo reports an unmet `firmware (<< 17.0)` dependency with 0.4.13, check the
 and compare it with `dpkg-query -W firmware`. Include both versions and the Sileo version in a report.
 The dependency error alone does not establish which iOS version is running.
 
-The full package asks Sileo for `firmware (>= 16.0)` on rootful and rootless, and `firmware (>= 15.6)` on RootHide. The [pre-install script](../tweak/package/preinst) checks the running kernel
-before unpacking and only accepts Darwin 22 (iOS 16), Darwin 23.0 to 23.3 (iOS 17.0 to 17.3.1) on rootless and RootHide, and Darwin 21.6 (iOS 15.6) on RootHide. This lets a device
+The full package asks Sileo for `firmware (>= 15.0)`. The [pre-install script](../tweak/package/preinst) checks the running kernel
+before unpacking and only accepts Darwin 21 (iOS 15), Darwin 22 (iOS 16), and Darwin 23.0 to 23.3 (iOS 17.0 to 17.3.1) on rootless and RootHide. This lets a device
 with a higher reported firmware version reach the check. On another iOS Sileo may download the package, but installation will still fail.
 
 ## What happens on iOS 16
 
 1. `EncoreInstaller` ([source](../tweak/installer/EncoreInstaller.m)) lets the App Store deliver, and the installer accept, apps
-   whose minimum is iOS 17 or 18. It reports iOS 18.7 to the store. `/private/var/tmp/encore-installer.off` turns it off.
+   whose minimum is iOS 17 or 18. It reports iOS 27.2 to the store. `/private/var/tmp/encore-installer.off` turns it off.
    `appstored` keeps the updates it was offered and tells Apple they are installed, so Apple never takes one back. When the reported version has
    changed, the hook deletes the ones that wait from its database before the next list is asked for, which `EncoreStore` does when the App Store opens.
    Only patched apps are updated to versions for a newer iOS. `appstored` asks for the updates of all apps in one request, which names one iOS. The
-   hook has `-[UpdatesTask main]` send two: as iOS 18.7 for the apps that `encore-patch` patches by itself (`patched.plist`
+   hook has `-[UpdatesTask main]` send two: as iOS 27.2 for the apps that `encore-patch` patches by itself (`patched.plist`
    next to `forced.txt`, where the sandbox of `appstored` lets it look), as the phone's own iOS for all others, and puts the answers together. So those keep the updates that run
-   here, with nobody else asked. Buying does the same for an app that is on the phone and not patched; a new one is bought as iOS 18.7. The waiting
+   here, with nobody else asked. Buying does the same for an app that is on the phone and not patched; a new one is bought as iOS 27.2. The waiting
    updates are also deleted when an app is not patched any more. This is how iOS 16's `appstored` works. If iOS 17's has no such class, the log says
-   "the list of updates cannot be asked for in two parts", and all apps are asked for as iOS 18.7 as before.
-   The same switch makes TestFlight report iOS 18.7 (22H20) for beta compatibility checks. On RootHide, enable
+   "the list of updates cannot be asked for in two parts", and all apps are asked for as iOS 27.2 as before.
+   The same switch makes TestFlight report iOS 27.2 (24B156) for beta compatibility checks. On RootHide, enable
    tweak injection for TestFlight and reopen it after changing the switch. A beta may still need APIs missing on iOS 16.
 2. launchd starts `encore-patch auto` when the folder of installed apps changes. It takes apps that were installed
    since Encore Lite, are as the App Store delivered them and require iOS 17 to 18, and updates of patched apps, and for each: decrypts a copy, asks this system which imports it lacks, rewrites the
@@ -241,16 +241,23 @@ the other, and these have to pass:
 
 An Apple Watch app inside an app is left alone by both.
 
+## Apps for iOS 26 and 27 (0.6.0)
+
+iOS's own kernel cannot open the encryption of these apps. The package decrypts them on the phone without it: `encore-decrypt`
+([encore-decrypt.go](../tweak/decrypt/encore-decrypt.go)) runs [hermes](../third_party/hermes), which carries out Apple's code for it in an emulator, with the account that is signed in
+to the App Store. hermes is not in the package: `encore-patch` fetches it from repo.px86.dev the first time an app needs it, and checks its SHA-256.
+For the first app it also sets the account up, which takes minutes (about eight on an A9) and is kept in `/var/root/Library/Application Support/hermes`. After that an app takes
+seconds. Nothing of the account leaves the phone, except to Apple.
+
+The App Store is told iOS 27.2, so it delivers these apps by itself. While one is downloaded, decrypted and patched there is one ring, in the App
+Store and on the Home Screen: it stops at three quarters until the patch is done.
+
 ## Apps from decrypt.day (0.4.0)
 
 iOS 16's kernel cannot open the encryption of apps that need iOS 26 or 27 (`fairplayOpen` fails with -42028, also when the app is caught at its
-start as TrollDecryptJB does). They have to come decrypted. The control app has three choices, kept in `/private/var/tmp/encore-decryptday.on`
-([DecryptDayMode.h](../tweak/DecryptDayMode.h)):
-
-- **Off**: everything comes from the App Store, which sees iOS 18.7.
-- **iOS 26 and 27 apps only**: the App Store's pages see iOS 27, and apps whose current version needs iOS 26 or later read `GET*`. Apple is still
-  asked as iOS 18.7 for all others. What an app needs comes from Apple's search service; until it has answered the button is the App Store's.
-- **All apps**: every button reads `GET*`.
+start as TrollDecryptJB does). Before 0.6.0 they had to come decrypted, and decrypt.day still
+offers all apps that way. The control app has one switch for it, off at first, kept in `/private/var/tmp/encore-decryptday.on` ([DecryptDayMode.h](../tweak/DecryptDayMode.h)): with it, every button
+in the App Store reads `GET*`.
 
 The App Store's `GET*` buttons open the control app, which
 downloads the app from decrypt.day and installs it with iOS's own installer (`tweak/app/Install.m`). It passes the App Store id and name on,

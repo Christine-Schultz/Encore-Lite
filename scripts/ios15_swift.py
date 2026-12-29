@@ -79,7 +79,7 @@ def characters(work):
 
 def compilers():
     sdk = subprocess.check_output(['xcrun', '--show-sdk-path'], text=True).strip()
-    swift = ['xcrun', 'swiftc', '-sdk', sdk, '-O', '-whole-module-optimization', '-enable-library-evolution', '-parse-as-library',
+    swift = ['xcrun', 'swiftc', '-sdk', sdk, '-O', '-enable-upcoming-feature', 'ConciseMagicFile', '-whole-module-optimization', '-enable-library-evolution', '-parse-as-library',
              '-target-cpu', 'apple-a9', '-target', 'arm64-apple-macosx12.0', '-suppress-warnings', '-I', OUTPUT,
              '-Xfrontend', '-disable-availability-checking', '-Xfrontend', '-disable-autolink-frameworks',
              '-Xfrontend', '-disable-implicit-string-processing-module-import']

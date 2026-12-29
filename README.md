@@ -1,6 +1,6 @@
 # Encore-Lite
 
-Run App Store apps that require iOS 16, 17 or 18 on a jailbroken iPhone or iPad with iOS 16, iOS 17.0 to 17.3.1, or iOS 15.6 (RootHide).
+Run App Store apps that require up to iOS 27 on a jailbroken iPhone or iPad with iOS 15, iOS 16, or iOS 17.0 to 17.3.1.
 
 An app's binaries are rewritten so that the APIs iOS 16 lacks come from shared compatibility libraries. Drivers, the
 keybag, media and network services stay iOS 16's own. Newer SwiftUI apps can use iOS 27's SwiftUI, relinked from the shared
@@ -11,16 +11,16 @@ covers apps that work with iOS 16's own SwiftUI. It comes for rootful, rootless 
 It can also export an adapted app as an IPA that runs without the package, and install and adapt apps from decrypted IPA files.
 See [docs/TWEAK.md](docs/TWEAK.md).
 
-The same package runs apps that require iOS 18 on iOS 17.0 to 17.3.1 with a rootless or RootHide jailbreak ([docs/IOS17.md](docs/IOS17.md)),
-and apps that require iOS 16 to 18 on iOS 15.6 with RootHide ([docs/IOS15.md](docs/IOS15.md)).
+The same package is for iOS 17.0 to 17.3.1 with a rootless or RootHide jailbreak ([docs/IOS17.md](docs/IOS17.md)) and for iOS 15 with any
+([docs/IOS15.md](docs/IOS15.md)).
 
-This is a research project tested on one device (iPhone X, iOS 16.7). You can [build the Lite compatibility library](#build-encoreapps16)
+This is a research project tested on two devices (iPhone X with iOS 16.7, iPhone 6s with iOS 15.8.8). You can [build the Lite compatibility library](#build-encoreapps16)
 from a fresh checkout. Other workflows still require additional inputs.
 
 ## Limits
 
-Apps that require iOS 26 cannot run as the App Store delivers them, because iOS 16 and 17 cannot open their encryption. From a decrypted IPA they
-can be installed, but only some of them open.
+Apps that require iOS 26 or 27 have an encryption that these systems cannot open. The package decrypts them itself, on the phone and with the
+account that is signed in to the App Store. Only some of them open: many count on parts of iOS 26 that the library does not have.
 
 Known problems: menus with an app's own button style are not drawn in apps listed in `shims/modern/linked-on.txt`, Perplexity's
 widget crashes, and widgets can exceed iOS 16's memory limit.

@@ -1,5 +1,6 @@
 """Check Foundation provider routing for an iOS 15.6 host."""
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -12,6 +13,9 @@ def stub(path, install_name, symbols):
     path.write_text("--- !tapi-tbd\ntbd-version: 4\ntargets: [ arm64-ios ]\ninstall-name: '%s'\nexports:\n"
                     "  - targets: [ arm64-ios ]\n    symbols: [ %s ]\n...\n"
                     % (install_name, ', '.join("'%s'" % s for s in symbols)))
+
+
+LIBRARY = Path(__file__).resolve().parents[1] / 'build/ios15/19G71/compat/EncoreApps16.dylib'
 
 
 class FoundationRoutingTests(unittest.TestCase):
@@ -98,26 +102,6 @@ class UrlTrialTests(unittest.TestCase):
                        '_$s10Foundation3URLV6append4path13directoryHintyx_AC09DirectoryF0OtSyRzlF'):
             self.assertIn(symbol, symbols)
 
-    def test_clock16_symbols_are_built(self):
-        root = Path(__file__).resolve().parents[1]
-        build = (root / 'scripts/build_missing.py').read_text()
-        self.assertIn('Clock16.swift', build)
-        clock = (root / 'shims/older15/runtime/Clock16.swift').read_text()
-        for decl in ('public protocol Clock<Duration>', 'public protocol InstantProtocol<Duration>',
-                     'public struct ContinuousClock', 'extension Duration: DurationProtocol'):
-            self.assertIn(decl, clock)
-
-    def test_string_processing_shim_is_built(self):
-        root = Path(__file__).resolve().parents[1]
-        build = (root / 'scripts/build_missing.py').read_text()
-        self.assertIn('StringProcessing16.swift', build)
-        self.assertIn("'_StringProcessing'", build)
-        source = (root / 'shims/older15/runtime/StringProcessing16.swift').read_text()
-        for decl in ('public protocol RegexComponent<RegexOutput>', 'public struct Regex<Output>',
-                     'public func wholeMatch(in string: Substring)', 'public func firstMatch(in string: String)',
-                     'dynamicMember keyPath: KeyPath<Output, T>', 'extension Collection'):
-            self.assertIn(decl, source)
-
     def test_locale_measurement_symbols_are_exported(self):
         symbols = set((Path(__file__).resolve().parents[1] / 'shims/mobile/foundation.txt').read_text().split())
         for symbol in ('_$s10Foundation6LocaleV17MeasurementSystemV2eeoiySbAE_AEtFZ',
@@ -126,38 +110,19 @@ class UrlTrialTests(unittest.TestCase):
                        '_$s10Foundation6LocaleV17measurementSystemAC011MeasurementD0Vvg'):
             self.assertIn(symbol, symbols)
 
-    def test_ios15_swiftui_aliases(self):
-        root = Path(__file__).resolve().parents[1]
-        aliases = (root / 'shims/older15/missing/aliases15.txt').read_text()
-        self.assertIn('_$s7SwiftUI17EnvironmentValuesV4tintAA13AnyShapeStyleVSgvg', aliases)
-        self.assertIn('_$s7SwiftUI21ToolbarContentBuilderV11buildEither5first', aliases)
-        build = (root / 'scripts/build_missing.py').read_text()
-        self.assertIn('Ios16Conditional.swift', build)
-        self.assertIn('Ios15ToolbarBridge.swift', build)
-        self.assertIn('_$s7SwiftUI19_ConditionalContentVyxq_GAA07ToolbarD0A2aERzAaER_rlMc', build)
-        forced = (root / 'shims/mobile/forced.txt').read_text().split()
-        self.assertIn('_$s7SwiftUI15NavigationStackVMn', forced)
-        self.assertIn('_$s7SwiftUI15NavigationStackVMa', forced)
-        thunks = (root / 'shims/older15/runtime/ObjCRetainThunks.s').read_text()
-        self.assertIn('_objc_retain_x11:', thunks)
-        bridge = (root / 'shims/older15/missing/Ios15ToolbarBridge.swift').read_text()
-        self.assertIn('Base._makeContent', bridge)
-        self.assertNotIn('HStack', bridge)
-        cover = '_$s7SwiftUI4ViewPAAE15fullScreenCover4item9onDismiss7contentQrAA7BindingVyqd__SgG_yycSgqd_0_qd__cts12IdentifiableRd__AaBRd_0_r0_lF'
-        self.assertIn(cover, forced)
-        self.assertIn(cover + 'QOMQ', forced)
-        ios16 = (root / 'shims/older15/missing/Ios16.swift').read_text()
-        self.assertIn('EncoreDeferredFullScreenCover', ios16)
-        self.assertIn('final class EncoreNavigationRegistry', ios16)
-        self.assertIn('encoreNavigationBuildStack.last?.register', ios16)
-        self.assertIn('let destination = registry.destination(for: element)', ios16)
-        widget_family = (root / 'shims/older15/runtime/WidgetFamily.c').read_text()
-        self.assertIn('_$s9WidgetKit0A6FamilyO17accessoryCircularyA2CmFWC', widget_family)
-        self.assertIn('_$s9WidgetKit0A6FamilyO20accessoryRectangularyA2CmFWC', widget_family)
-        selectors = (root / 'shims/mobile/UIKitSelectors.m').read_text()
-        self.assertIn('case kSetObject: return "v@:@";', selectors)
-        self.assertIn('case kSetInteger: return "v@:q";', selectors)
-        self.assertIn('case kSetBool: return "v@:B";', selectors)
+    @unittest.skipUnless(LIBRARY.is_file(), 'the iOS 15 library is not built')
+    def test_the_library_has_what_apps_need_first(self):
+        """One name of each part, in the library as it is built: not whether some text is in a source."""
+        names = set(subprocess.check_output(['nm', '-gjU', LIBRARY], text=True).split())
+        for part, name in {
+                'NavigationStack': '_$s7SwiftUI15NavigationStackVMn', 'NavigationSplitView': '_$s7SwiftUI19NavigationSplitViewVMn',
+                'conditional toolbar': '_$s7SwiftUI19_ConditionalContentVyxq_GAA07ToolbarD0A2aERzAaER_rlMc',
+                'tint': '_$s7SwiftUI17EnvironmentValuesV4tintAA13AnyShapeStyleVSgvg', 'window for a value': '_$s7SwiftUI22PresentedWindowContentVMn',
+                'editable list': '_$s7SwiftUI11EditActionsVMn', 'full screen cover for an item': '_$s7SwiftUI4ViewPAAE15fullScreenCover4item9onDismiss7contentQrAA7BindingVyqd__SgG_yycSgqd_0_qd__cts12IdentifiableRd__AaBRd_0_r0_lF',
+                'Clock': '_$ss5ClockMp', 'ContinuousClock': '_$ss15ContinuousClockVMn', 'Duration': '_$ss8DurationVMn',
+                'retain in another register': '_objc_retain_x11', 'accessory widgets': '_$s9WidgetKit0A6FamilyO17accessoryCircularyA2CmFWC',
+                'for 15.0': '_swift_isUniquelyReferenced_nonNull', 'chart marks': '_$s6Charts9PointMarkVAA12ChartContentAAMc'}.items():
+            self.assertIn(name, names, part)
 
 
 if __name__ == '__main__':
