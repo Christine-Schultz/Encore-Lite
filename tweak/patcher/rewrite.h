@@ -68,6 +68,9 @@ Bytes encore_redirect_runtime(Bytes original, bool own);
 uint64_t encore_header_size(const Bytes &data, const std::map<std::string, std::string> &paths);
 uint64_t encore_header_room(const Bytes &data);
 bool encore_is_encrypted(const Bytes &data);
+// An asynchronous function that was missing is a stand-in under another name, so a library that has it later does not reach a program that is patched
+// already. Whether `exports` has one of those now: the table of symbols still says what was meant.
+bool encore_can_replace_stand_ins(const Bytes &d, const std::unordered_set<std::string> &exports);
 // Generic types and conformances get what Swift makes of them from a cache. Programs built for iOS 16 or later may leave the room for it to
 // the runtime; iOS 15's takes it from the program, at address 0 then (Claude). Gives each of them room, in memory after the last segment
 // that can be written; the file stays as long as it is. Returns how many.

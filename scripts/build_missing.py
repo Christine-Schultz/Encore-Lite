@@ -343,6 +343,9 @@ def compile_objects(work, modern=False, ios15=False):
         c('runtime/SmallEntries.s', clang + desk, False)
         c('runtime/TaskEntries.c', cdesk, False)
         sw('EncoreAsyncNext', ['runtime/AsyncNext.swift'], 'AsyncNext.o', None, desk, extra=checks_off)
+        sw('EncoreSpan', ['runtime/Span26.swift'], 'Span26.o', 'Swift', extra=checks_off + noauto + ['-enable-experimental-feature', 'LifetimeDependence'])
+        sw('EncoreStringSpan', ['runtime/StringSpan.swift'], 'StringSpanBytes.o', None, extra=checks_off + noauto)
+        c('runtime/StringSpan.c', cdesk, False)
         sw('EncoreObservations', ['observation/Observations.swift'], 'Observations.o', 'Observation', extra=checks_off + noauto)
         sw('EncoreConcurrencyMore', ['runtime/ConcurrencyMore.swift', 'runtime/JobPriority.swift'], 'ConcurrencyMore.o', 'Swift', desk,
            extra=checks_off + ['-Xfrontend', '-enable-builtin-module'])

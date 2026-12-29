@@ -282,6 +282,24 @@ bool encore_is_encrypted(const Bytes &d) {
     return yes;
 }
 
+bool encore_can_replace_stand_ins(const Bytes &d, const std::unordered_set<std::string> &exports) {
+    if (!encore_is_macho(d) || encore_is_encrypted(d)) return false;
+    try {
+        std::unordered_set<std::string> names; bool standIns = false;
+        for (auto &e : encore_parse_imports(d).entries) { standIns |= e.name == "_encore_async_stub" || e.name == "_encore_async_fp_stub"; names.insert(e.name); }
+        if (!standIns) return false;
+        uint64_t symbols = 0, count = 0, strings = 0;
+        eachCommand(d, [&](uint32_t cmd, uint32_t, uint64_t at) { if (cmd == 2) symbols = load<uint32_t>(d, at + 8), count = load<uint32_t>(d, at + 12), strings = load<uint32_t>(d, at + 16); });
+        for (uint64_t i = 0; i < count; i++) {
+            const uint64_t at = symbols + 16 * i;
+            if ((load<uint8_t>(d, at + 4) & 0xEF) != 1) continue;                         // undefined, and seen from outside
+            const std::string name = cstring(d, strings + load<uint32_t>(d, at));
+            if (ends(name, "Tu") && !names.count(name) && exports.count(name)) return true;
+        }
+    } catch (const std::runtime_error &) {}
+    return false;
+}
+
 size_t encore_give_caches(Bytes &d) {
     if (!encore_is_macho(d) || encore_is_encrypted(d)) return 0;
     struct Segment { uint64_t at, address, size, offset, bytes; uint32_t protection; std::string name; };

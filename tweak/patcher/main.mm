@@ -1218,7 +1218,7 @@ static void rejectEncrypted(const App &a) {
 static bool outdated(const App &a, NSDictionary *record);
 static void patchApp(const App &a, bool settle = false) {
     rejectEncrypted(a);
-    if (a.waits && encore_is_encrypted(readFile([a.path stringByAppendingPathComponent:a.executable]))) {    // the App Store's after all
+    if ((a.waits || a.decrypted) && encore_is_encrypted(readFile([a.path stringByAppendingPathComponent:a.executable]))) {  // the App Store's after all
         unlink(waitingMark(a.identifier).fileSystemRepresentation);
         App plain = a; plain.decrypted = plain.waits = false;
         if (a.needsNewer) patchApp(plain, settle);
@@ -1793,6 +1793,15 @@ static NSString *separately(const App &a, NSString *what) {
     fail(@"encore-patch ended unexpectedly (%d)", status);
 }
 static void separately(const App &a, bool update, bool settle) { separately(a, update ? @"update" : settle ? @"settle" : @"patch"); }
+// Whether an update has to start from the App Store's files to bring the app all that this version of the library has.
+static bool gainsFromOriginals(const App &a, const RewriteSettings &settings) {
+    if (a.major >= 26 && !a.decrypted && !storeToken().length) return false;            // they could not be decrypted now, and the patched ones work
+    for (NSString *rel in filesBelow(a.path)) @autoreleasepool {
+        NSString *path = [a.path stringByAppendingPathComponent:rel];
+        if (!isEmbedded(rel) && looksLikeMacho(path) && encore_can_replace_stand_ins(readFile(path), settings.compatExports)) return true;
+    }
+    return false;
+}
 static int one(NSString *identifier, NSString *what, NSString *reason) {
     try {
         if (!ELCapabilityEnabled([what isEqual:@"export"] ? ELCapExport : ELCapPatch))
@@ -1801,9 +1810,9 @@ static int one(NSString *identifier, NSString *what, NSString *reason) {
         watchForStop(a);
         if (![what isEqual:@"export"]) rejectEncrypted(a);
         if ([what isEqual:@"export"]) { if (![exportApp(a) writeToFile:reason atomically:YES encoding:NSUTF8StringEncoding error:nil]) fail(@"cannot write %@", reason); }
-        else if (NSDictionary *record = recordOf(identifier); [what isEqual:@"update"] && kSystem->fromOriginals && record && !record[@"discarded"]) {
-            // Without those files, which can be deleted to save space, the patched ones have to do, as on iOS 16.
-            settingsFrom(kData, kCompat);               // throws before anything is changed
+        else if (NSDictionary *record = recordOf(identifier); [what isEqual:@"update"] && record && !record[@"discarded"]
+                 && [&](const RewriteSettings &settings) { return kSystem->fromOriginals || gainsFromOriginals(a, settings); }(settingsFrom(kData, kCompat))) {
+            // Without those files, which can be deleted to save space, the patched ones have to do. settingsFrom throws before anything is changed.
             stopApp(a); putBack(a, record);
             patchApp(findApp(identifier));
         }
