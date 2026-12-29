@@ -4,6 +4,9 @@
 import Foundation
 import SwiftUI
 import Observation
+#if ENCORE_IOS15
+import _StringProcessing
+#endif
 
 public struct EncoreUUID: Comparable {
     let value: UUID
@@ -162,6 +165,34 @@ public struct EncorePicture: Transferable {
     public static var transferRepresentation: some TransferRepresentation {
         DataRepresentation<EncorePicture>(contentType: .png, exporting: { picture in await MainActor.run { ImageRenderer(content: picture.value).uiImage?.pngData() ?? Data() } },
                                           importing: { EncorePicture(value: Image(uiImage: UIImage(data: $0) ?? UIImage())) })
+    }
+}
+
+public struct EncoreDate: Strideable {
+    var value: Date
+    public static func == (a: Self, b: Self) -> Bool { a.value == b.value }
+    public static func < (a: Self, b: Self) -> Bool { a.value < b.value }
+    public func distance(to other: Self) -> TimeInterval { other.value.timeIntervalSince(value) }
+    public func advanced(by n: TimeInterval) -> Self { Self(value: value.addingTimeInterval(n)) }
+}
+// Equal ones are to have the same number, and iOS 15 does not show what is in one: all have the same.
+public struct EncoreAttributes: Hashable {
+    let value: AttributeContainer
+    public static func == (a: Self, b: Self) -> Bool { a.value == b.value }
+    public func hash(into hasher: inout Hasher) {}
+}
+// A number, as this format writes it, in a regular expression.
+public struct EncoreFloatFormat<Value: BinaryFloatingPoint> { let value: FloatingPointFormatStyle<Value> }
+extension EncoreFloatFormat: CustomConsumingRegexComponent {
+    public typealias RegexOutput = Value
+    public func consuming(_ input: String, startingAt index: String.Index, in bounds: Range<String.Index>) throws -> (upperBound: String.Index, output: Value)? {
+        let part = input[index..<bounds.upperBound].prefix { $0.isNumber || ".,'+-\u{2212}\u{a0}\u{202f}\u{66b}\u{66c}eE% ".contains($0) }
+        var end = part.endIndex
+        while end > index {
+            if let number = try? FloatingPointParseStrategy(format: value, lenient: false).parse(String(input[index..<end])) { return (end, number) }
+            end = input.index(before: end)
+        }
+        return nil
     }
 }
 #endif

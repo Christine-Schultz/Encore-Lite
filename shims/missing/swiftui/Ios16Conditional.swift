@@ -35,3 +35,19 @@ extension EncoreToolbarOptional: ToolbarContent where Wrapped: ToolbarContent {
     }
 }
 extension EncoreToolbarOptional: CustomizableToolbarContent where Wrapped: CustomizableToolbarContent {}
+extension EncoreToolbarConditional: CustomizableToolbarContent where TrueContent: CustomizableToolbarContent, FalseContent: CustomizableToolbarContent {}
+
+// Menu commands behind an `if` (iOS 16): a phone shows them nowhere, only a keyboard's shortcuts know them. They are left out.
+@frozen public struct EncoreCommandsConditional<TrueContent, FalseContent> {
+    public let storage: EncoreToolbarConditional<TrueContent, FalseContent>.Storage
+}
+extension EncoreCommandsConditional: Commands where TrueContent: Commands, FalseContent: Commands {
+    public var body: some Commands { EmptyCommands() }
+}
+@frozen public enum EncoreCommandsOptional<Wrapped> {
+    case none
+    case some(Wrapped)
+}
+extension EncoreCommandsOptional: Commands where Wrapped: Commands {
+    public var body: some Commands { EmptyCommands() }
+}

@@ -146,11 +146,98 @@ extension View {
 
 @available(iOS 16.0, *)
 extension View {
-    nonisolated public func toolbar(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { self }
-    nonisolated public func toolbarBackground<S: ShapeStyle>(_ style: S, for bars: ToolbarPlacement...) -> some View { self }
-    nonisolated public func toolbarBackground(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { self }
-    nonisolated public func toolbarColorScheme(_ colorScheme: ColorScheme?, for bars: ToolbarPlacement...) -> some View { self }
+    nonisolated public func toolbar(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { modifier(EncoreBars(bars: bars.map(\.kind), shown: visibility)) }
+    nonisolated public func toolbarBackground<S: ShapeStyle>(_ style: S, for bars: ToolbarPlacement...) -> some View {
+        modifier(EncoreBars(bars: bars.map(\.kind), color: encoreColorOfStyle(AnyShapeStyle(style))))
+    }
+    nonisolated public func toolbarBackground(_ visibility: Visibility, for bars: ToolbarPlacement...) -> some View { modifier(EncoreBars(bars: bars.map(\.kind), background: visibility)) }
+    nonisolated public func toolbarColorScheme(_ colorScheme: ColorScheme?, for bars: ToolbarPlacement...) -> some View { modifier(EncoreBars(bars: bars.map(\.kind), scheme: .some(colorScheme))) }
     nonisolated public func persistentSystemOverlays(_ visibility: Visibility) -> some View { self }
+}
+
+@_silgen_name("encore_color_of_style") private func encoreColorOfStyle(_ style: AnyShapeStyle) -> Color?         // ../../subviews/Text.swift
+extension EnvironmentValues {
+    @_silgen_name("$s7SwiftUI17EnvironmentValuesV9tintColorAA0F0VSgvs") fileprivate mutating func encoreSetTintColor(_ color: __owned Color?)
+    @_silgen_name("$s7SwiftUI17EnvironmentValuesV11accentColorAA0F0VSgvs") fileprivate mutating func encoreSetAccentColor(_ color: __owned Color?)
+}
+
+// MARK: - The bars of a page
+
+// iOS 15 hides a navigation bar itself. For the rest a small controller behind the page finds the bars in UIKit, and puts back what it
+// changed when the page goes away.
+private struct EncoreBars: ViewModifier {
+    let bars: [UInt8]                       // ToolbarPlacement.kind: automatic, navigation bar, tab bar, bottom bar
+    var shown: Visibility?, background: Visibility?, color: Color?, scheme: ColorScheme??
+    private var navigation: Bool { bars.isEmpty || bars.contains(0) || bars.contains(1) }
+    @ViewBuilder func body(content: Content) -> some View {
+        if navigation, let shown, shown != .automatic, bars.allSatisfy({ $0 < 2 }) { content.navigationBarHidden(shown == .hidden) }
+        else if navigation, shown == .hidden { content.navigationBarHidden(true).background(bridge) }
+        else { content.background(bridge) }
+    }
+    private var bridge: some View { EncoreBarsBridge(settings: self).frame(width: 0, height: 0).accessibilityHidden(true) }
+
+    fileprivate final class Controller: UIViewController {
+        var settings: EncoreBars? { didSet { if view.window != nil { apply() } } }
+        private var undo: [() -> Void] = []
+        override func viewWillAppear(_ animated: Bool) { super.viewWillAppear(animated); apply() }
+        override func viewDidAppear(_ animated: Bool) { super.viewDidAppear(animated); apply() }
+        override func viewWillDisappear(_ animated: Bool) { super.viewWillDisappear(animated); undo.forEach { $0() }; undo = [] }
+
+        private func appearance<A: UIBarAppearance>(_ made: A, _ s: EncoreBars) -> A {
+            if s.background == .hidden { made.configureWithTransparentBackground() }
+            else if let color = s.color { made.configureWithDefaultBackground(); made.backgroundEffect = nil; made.backgroundColor = UIColor(color) }
+            else { made.configureWithDefaultBackground() }
+            return made
+        }
+        private func apply() {
+            guard let s = settings else { return }
+            undo.forEach { $0() }; undo = []
+            let style: UIUserInterfaceStyle? = s.scheme.map { $0 == .dark ? .dark : $0 == .light ? .light : .unspecified }
+            let paints = s.background != nil && s.background != .automatic || s.color != nil
+            if s.navigation, let navigation = navigationController {
+                var page: UIViewController = self
+                while let parent = page.parent, parent !== navigation { page = parent }
+                if paints {
+                    let item = page.navigationItem, before = (item.standardAppearance, item.scrollEdgeAppearance, item.compactAppearance)
+                    let look = appearance(UINavigationBarAppearance(), s)
+                    (item.standardAppearance, item.scrollEdgeAppearance, item.compactAppearance) = (look, look, look)
+                    undo.append { (item.standardAppearance, item.scrollEdgeAppearance, item.compactAppearance) = before }
+                }
+                if let style { let bar = navigation.navigationBar; bar.overrideUserInterfaceStyle = style; undo.append { bar.overrideUserInterfaceStyle = .unspecified } }
+            }
+            if s.bars.contains(2), let bar = tabBarController?.tabBar {
+                if let shown = s.shown, shown != .automatic {
+                    let before = bar.isHidden, hidden = shown == .hidden
+                    bar.isHidden = hidden
+                    undo.append { bar.isHidden = before }
+                    // iOS 15 keeps the place of a hidden tab bar free.
+                    var page: UIViewController = self
+                    while let parent = page.parent, !(parent is UINavigationController), !(parent is UITabBarController) { page = parent }
+                    if hidden, !before {
+                        let insets = page.additionalSafeAreaInsets
+                        page.additionalSafeAreaInsets.bottom -= bar.frame.height - (bar.window?.safeAreaInsets.bottom ?? 0)
+                        undo.append { page.additionalSafeAreaInsets = insets }
+                    }
+                }
+                if paints {
+                    let before = (bar.standardAppearance, bar.scrollEdgeAppearance), look = appearance(UITabBarAppearance(), s)
+                    (bar.standardAppearance, bar.scrollEdgeAppearance) = (look, look)
+                    undo.append { (bar.standardAppearance, bar.scrollEdgeAppearance) = before }
+                }
+                if let style { bar.overrideUserInterfaceStyle = style; undo.append { bar.overrideUserInterfaceStyle = .unspecified } }
+            }
+            if s.bars.contains(3), let shown = s.shown, shown != .automatic, let navigation = navigationController {
+                let before = navigation.isToolbarHidden
+                navigation.setToolbarHidden(shown == .hidden, animated: false)
+                undo.append { navigation.setToolbarHidden(before, animated: false) }
+            }
+        }
+    }
+}
+private struct EncoreBarsBridge: UIViewControllerRepresentable {
+    let settings: EncoreBars
+    func makeUIViewController(context: Context) -> EncoreBars.Controller { let made = EncoreBars.Controller(); made.view.isUserInteractionEnabled = false; made.settings = settings; return made }
+    func updateUIViewController(_ controller: EncoreBars.Controller, context: Context) { controller.settings = settings }
 }
 
 private struct EncoreTintKey: EnvironmentKey {
@@ -161,7 +248,20 @@ private struct EncoreTintKey: EnvironmentKey {
 extension EnvironmentValues {
     public var tint: AnyShapeStyle? {
         get { self[EncoreTintKey.self] }
-        set { self[EncoreTintKey.self] = newValue }
+        set {
+            self[EncoreTintKey.self] = newValue
+            // What iOS 15's controls and Color.accentColor go by.
+            let color = newValue.flatMap { encoreColorOfStyle($0) }
+            encoreSetTintColor(color)
+            encoreSetAccentColor(color)
+        }
+    }
+}
+
+extension View {
+    // View.tint(_:) with any style. Apps know what it returns: Apple's is inlinable, environment(\.tint, …).
+    @_silgen_name("encore15_tint_style") nonisolated public func encoreTint<S: ShapeStyle>(_ tint: S?) -> ModifiedContent<Self, _EnvironmentKeyWritingModifier<AnyShapeStyle?>> {
+        modifier(_EnvironmentKeyWritingModifier(keyPath: \.tint, value: tint.map { AnyShapeStyle($0) }))
     }
 }
 

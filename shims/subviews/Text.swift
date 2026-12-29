@@ -94,3 +94,8 @@ func encoreColor(of style: Any, depth: Int = 0) -> Color? {
     }
     return found.map { opacity < 1 ? $0.opacity(Double(opacity)) : $0 }
 }
+
+#if ENCORE_IOS15
+/// For ../missing/swiftui/Ios16.swift, another module.
+@_silgen_name("encore_color_of_style") public func encoreColorOfStyle(_ style: AnyShapeStyle) -> Color? { encoreColor(of: style) }
+#endif

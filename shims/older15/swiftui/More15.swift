@@ -2,8 +2,6 @@
 import SwiftUI
 
 extension View {
-    // View.tint(_:) with any style. iOS 15 knows a color.
-    @_silgen_name("encore15_tint_style") nonisolated public func encoreTint<S: ShapeStyle>(_ tint: S?) -> some View { self.accentColor(tint as? Color).tint(tint as? Color) }
     nonisolated public func focusedSceneValue<T: Observable & AnyObject>(_ object: T?) -> some View { self }
 }
 public struct NavigationLinkPickerStyle: PickerStyle {
