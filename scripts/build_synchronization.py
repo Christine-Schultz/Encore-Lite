@@ -19,7 +19,7 @@ OUTPUT = ROOT / ('build/ios15/19G71/synchronization' if IOS15 else 'build/synchr
 NAME = 'libswiftSynchronization.dylib'
 INSTALL = '/usr/lib/swift/' + NAME
 CATALYST = '/System/iOSSupport' + INSTALL
-MINIMUM = 0x0f0600 if IOS15 else None
+MINIMUM = 0x0f0000 if IOS15 else None
 
 
 def read(*args):

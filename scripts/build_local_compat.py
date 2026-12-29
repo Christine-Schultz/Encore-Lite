@@ -418,7 +418,7 @@ exports:
          '-o', 'compat.dylib', SHIMS / 'runtime/compat.c', SHIMS / 'subviews/Traits.c', 'stubs.s',
          *objects, *link_extra, '-L' + str(sdk / 'usr/lib/swift'), '-lswiftCore', '-lswiftDispatch', '-lswift_Concurrency'])
     result = work / 'compat.dylib'
-    target_platform(result, device=True, minimum=0x0f0600 if (mobile and ios15) else None)
+    target_platform(result, device=True, minimum=0x0f0000 if (mobile and ios15) else None)
     if mobile and ios15:
         import macho
         macho.weaken_imports(result, IOS15_WEAK_IMPORTS)
@@ -434,10 +434,13 @@ exports:
         # iOS 16.0 has it as a private framework: its names come from the one the app loaded (encore_present_path in the patcher).
         if '(from ActivityKit)' in imports:
             raise ValueError('ActivityKit is bound to its public path, which iOS 16.0 does not have')
-        folder = Path(os.environ.get('ENCORE_IOS15_TBDS', str(ROOT / 'build/ios15/19G71/tbds'))).resolve() if ios15 else ROOT / 'build/sdk131/ios16_tbds'
-        absent = absent_imports(imports, folder=folder, binary=result)
-        if absent:
-            raise ValueError(('iOS 15.6' if ios15 else 'iOS 16') + ' does not have: ' + repr(absent))
+        # The first and the last iOS 15: scripts/ios15_baseline.sh 19A346 makes the list of 15.0.
+        folders = {'iOS 15.0': ROOT / 'build/ios15/19A346/tbds', 'iOS 15.6': Path(os.environ.get('ENCORE_IOS15_TBDS', str(ROOT / 'build/ios15/19G71/tbds'))).resolve()} if ios15 \
+            else {'iOS 16': ROOT / 'build/sdk131/ios16_tbds'}
+        for system, folder in folders.items():
+            absent = absent_imports(imports, folder=folder, binary=result)
+            if absent:
+                raise ValueError(system + ' does not have: ' + repr(absent))
     weaken_flat_imports(result)
     run(['codesign', '-f', '-s', '-', result])
     run(['codesign', '-v', result])

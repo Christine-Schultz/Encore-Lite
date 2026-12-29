@@ -9,11 +9,11 @@ APP="$OUT/EncoreLite.app"
 SDK=$(xcrun --sdk iphoneos --show-sdk-path)
 rm -rf "$APP"; mkdir -p "$APP"
 
-clang -target arm64-apple-ios15.6 -isysroot "$SDK" -mcpu=apple-a9 -fobjc-arc -O2 -Wall \
+clang -target arm64-apple-ios15.0 -isysroot "$SDK" -mcpu=apple-a9 -fobjc-arc -O2 -Wall \
   -Werror=unguarded-availability \
   -framework UIKit -framework Foundation -framework CoreGraphics -framework UserNotifications -framework WebKit -framework UniformTypeIdentifiers -lz \
   "$HERE/EncoreLite.m" "$HERE/DecryptDay.m" "$HERE/Install.m" -o "$APP/EncoreLite"
-python3 -I -c "import sys; from pathlib import Path; sys.path.insert(0,'scripts'); from apple_platform import target_platform; target_platform(Path('$APP/EncoreLite'), device=True, minimum=0x0f0600)"
+python3 -I -c "import sys; from pathlib import Path; sys.path.insert(0,'scripts'); from apple_platform import target_platform; target_platform(Path('$APP/EncoreLite'), device=True, minimum=0x0f0000)"
 
 cp "$HERE/Info.plist" "$APP/Info.plist"
 for table in "$HERE"/*.lproj/Localizable.strings; do

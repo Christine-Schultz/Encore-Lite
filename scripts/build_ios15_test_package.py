@@ -43,8 +43,8 @@ def main():
     for _ in range(struct.unpack_from('<I', helper, 16)[0]):
         cmd, size = struct.unpack_from('<II', helper, at)
         if cmd == 0x32:
-            if struct.unpack_from('<I', helper, at + 12)[0] > 0x0f0600:
-                raise SystemExit('%s is built for a newer iOS than 15.6' % HELPER)
+            if struct.unpack_from('<I', helper, at + 12)[0] > 0x0f0000:
+                raise SystemExit('%s is built for a newer iOS than 15.0' % HELPER)
             break
         at += size
     else:
@@ -54,13 +54,13 @@ def main():
 
     build.OUT = OUT
     patcher = build.device(build.PATCHER, 'ios15-test/encore-patch', '-std=c++17', '-DENCORE_JAILBREAK=2',
-                           entitlements=ROOT / 'tweak/patcher/entitlements.plist', minimum=0x0f0600)
+                           entitlements=ROOT / 'tweak/patcher/entitlements.plist', minimum=0x0f0000)
     launch = build.device([ROOT / 'tweak/launch/EncoreLaunch.m'], 'ios15-test/EncoreLaunch.dylib', '-dynamiclib',
                           '-install_name', '/' + TWEAKS + 'EncoreLaunch.dylib',
-                          architectures=('arm64', 'arm64e'), minimum=0x0f0600)
+                          architectures=('arm64', 'arm64e'), minimum=0x0f0000)
     installer = build.device([ROOT / 'tweak/installer/EncoreInstaller.m'], 'ios15-test/EncoreInstaller.dylib', '-dynamiclib',
                              '-install_name', '/' + TWEAKS + 'EncoreInstaller.dylib', '-lsqlite3',
-                             architectures=('arm64', 'arm64e'), minimum=0x0f0600)
+                             architectures=('arm64', 'arm64e'), minimum=0x0f0000)
     for binary in (patcher, launch, installer, HELPER):
         imports = subprocess.check_output(['nm', '-u', str(binary)], text=True)
         bad = sorted({line.split()[-1] for line in imports.splitlines() if any(
@@ -87,17 +87,17 @@ def main():
     files.update({name: (source.read_bytes(), 0o644) for name, source in build.ios15.texts(True).items()})
     version = '%s-ios15test%d' % (base_version(), args.revision)
     fill = lambda name: (ROOT / 'tweak/package' / name).read_text().replace('@ARCHITECTURE@', 'iphoneos-arm64e').replace(
-        '@ROOT@', '').replace('@FIRMWARE@', '15.6').replace('@SYSTEMS@', 'iOS 15.6').replace('@DARWIN@', '21.6.*').replace(
+        '@ROOT@', '').replace('@FIRMWARE@', '15.0').replace('@SYSTEMS@', 'iOS 15').replace('@DARWIN@', '21.*').replace(
         '@STATE@', '/var/lib/encore-lite').encode()
     size = sum(len(data) for data, _ in files.values()) // 1024
     control = (
         'Package: dev.px86.encore-lite\nName: Encore Lite\nVersion: %s\nArchitecture: iphoneos-arm64e\n'
         'Section: Tweaks\nMaintainer: px86 <68357832+px86-dev@users.noreply.github.com>\nAuthor: px86\n'
-        'Depends: firmware (>= 15.6), firmware (<< 16.0), ellekit (>= 1.2),'
+        'Depends: firmware (>= 15.0), firmware (<< 16.0), ellekit (>= 1.2),'
         ' ai.akemi.appsyncunified | xyz.cypwn.appsyncunified | net.angelxwind.appsyncunified | com.dao.appsyncunified,'
         ' ldid, launchctl\n'
         'Conflicts: dev.px86.encore-lite17\n'
-        'Description: Run App Store apps that need a newer iOS, up to iOS 18 (iOS 15.6 RootHide test build).\n'
+        'Description: Run App Store apps that need a newer iOS, up to iOS 18 (iOS 15 RootHide test build).\n'
         ' Not a release build.\n'
         'Installed-Size: %d\n' % (version, size))
     meta = {

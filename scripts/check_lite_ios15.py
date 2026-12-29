@@ -1,4 +1,4 @@
-"""Audit the iOS 15.6 reference library and companion libraries for missing imports and loads."""
+"""Audit the iOS 15 reference library and companion libraries for missing imports and loads."""
 from collections import Counter
 from pathlib import Path
 import re
@@ -10,9 +10,11 @@ from macho import lib_leaf
 
 BUILD = ROOT / 'build/ios15/19G71'
 out = BUILD / 'compat'
-folder = BUILD / 'tbds'
-if not (folder / 'SwiftUI.tbd').is_file():
-    raise SystemExit('Missing iOS 15.6 declarations')
+# The library is for all of iOS 15: what it needs has to be in 15.0 too (scripts/ios15_baseline.sh 19A346).
+HOSTS = {'iOS 15.0': ROOT / 'build/ios15/19A346/tbds', 'iOS 15.6': BUILD / 'tbds'}
+for name, folder in HOSTS.items():
+    if not (folder / 'SwiftUI.tbd').is_file():
+        raise SystemExit('Missing %s declarations' % name)
 MAIN = out / 'EncoreApps16.dylib'
 COMPANIONS = [
     BUILD / 'observation/libswiftObservation.dylib',
@@ -25,17 +27,17 @@ COMPANIONS = [
 ]
 
 
-def audit(path):
+def audit(path, folder, system):
     listing = subprocess.check_output(['nm', '-m', path], text=True)
     missing = sorted(absent_imports(listing, folder, binary=path))
     providers = set(re.findall(r'\(undefined\) external \S+ \(from ([^)]*)\)', listing))
     unknown = sorted(lib for lib in providers if provider_declaration(folder, lib) is None)
     counts = Counter(line.rsplit(' ', 1)[1] for line in missing)
-    summary = [f'{len(missing)} mandatory imports missing from known iOS 15.6 providers',
+    summary = [f'{len(missing)} mandatory imports missing from known {system} providers',
                *[f'{provider} {count}' for provider, count in counts.most_common()],
                'Providers without declarations (unchecked): ' + ', '.join(unknown)]
 
-    # Every strong dependency must exist on iOS 15.6 or dyld rejects the dylib before binding symbols.
+    # Every strong dependency must exist on the host or dyld rejects the dylib before binding symbols.
     data = path.read_bytes()
     ncmds = struct.unpack_from('<I', data, 16)[0]
     offset, absent_loads, minos = 32, [], None
@@ -51,7 +53,7 @@ def audit(path):
                 absent_loads.append(library)
         offset += size
     summary.append('Minimum OS: ' + (('%d.%d' % (minos >> 16, minos >> 8 & 0xff)) if minos is not None else 'missing'))
-    summary.append('Strong loads absent from iOS 15.6: ' + (', '.join(absent_loads) or 'none'))
+    summary.append('Strong loads absent from ' + system + ': ' + (', '.join(absent_loads) or 'none'))
     return summary, missing, absent_loads, minos
 
 
@@ -59,16 +61,17 @@ def check(path, allow_missing=False):
     if not path.is_file():
         if allow_missing:
             return None
-        raise SystemExit('Missing iOS 15.6 library: ' + str(path))
-    summary, missing, absent_loads, minos = audit(path)
+        raise SystemExit('Missing iOS 15 library: ' + str(path))
     print(path.relative_to(ROOT))
-    print('\n'.join(summary))
-    if absent_loads:
-        raise SystemExit('Strong load commands absent from iOS 15.6 in %s: %s' % (path.name, ', '.join(absent_loads)))
-    if minos is None or minos > 0x0f0600:
-        raise SystemExit('Minimum OS is above iOS 15.6 in ' + path.name)
-    if missing:
-        raise SystemExit(f'{len(missing)} mandatory imports missing from iOS 15.6 in {path.name}: ' + ', '.join(missing))
+    for system, folder in HOSTS.items():
+        summary, missing, absent_loads, minos = audit(path, folder, system)
+        print('\n'.join(summary))
+        if absent_loads:
+            raise SystemExit('Strong load commands absent from %s in %s: %s' % (system, path.name, ', '.join(absent_loads)))
+        if minos is None or minos > 0x0f0000:
+            raise SystemExit('Minimum OS is above iOS 15.0 in ' + path.name)
+        if missing:
+            raise SystemExit(f'{len(missing)} mandatory imports missing from {system} in {path.name}: ' + ', '.join(missing))
     return summary, missing
 
 

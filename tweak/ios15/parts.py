@@ -1,10 +1,10 @@
-"""What the package has for iOS 15.6 only (RootHide): the Lite library, its companion libraries and rewriter tables."""
+"""What every package has for iOS 15: the library, its companions and the rewriter's tables. Apps get them put in, on rootful jailbreaks too."""
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 BUILD = ROOT / 'build/ios15/19G71'
 LIBRARY = BUILD / 'compat/EncoreApps16.dylib'
-SYSTEM = '15.6'
+SYSTEM = '15'
 LIBRARIES = {
     'EncoreApps16.dylib': LIBRARY,
     'libswiftObservation.dylib': BUILD / 'observation/libswiftObservation.dylib',
@@ -17,22 +17,18 @@ LIBRARIES = {
 }
 
 
-def programs(embeds, side_by_side=None):
-    if not embeds:
-        return {}
+def programs(side_by_side=None):
     out = {}
     for name, source in LIBRARIES.items():
         if not source.is_file():
-            raise FileNotFoundError(f'build the iOS 15.6 libraries first: missing {source}')
+            raise FileNotFoundError(f'build the iOS 15 libraries first: missing {source}')
         if name != 'EncoreApps16.dylib' and side_by_side:
             source = side_by_side(source)
         out[f'usr/lib/encore-lite/{SYSTEM}/{name}'] = source
     return out
 
 
-def texts(embeds, _data=None):
-    if not embeds:
-        return {}
+def texts():
     out = BUILD / 'data'
     out.mkdir(parents=True, exist_ok=True)
     catalog = out / 'catalog.tsv'

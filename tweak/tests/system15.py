@@ -47,7 +47,7 @@ def main():
 
         unsupported = (0, 0, 0)
         cases = {
-            (15, 5): unsupported, (15, 6): (15, 6, 8), (15, 7): (15, 6, 8), (15, 8): (15, 6, 8), (15, 9): unsupported,
+            (14, 8): unsupported, (15, 0): (15, 0, -1), (15, 1): (15, 0, -1), (15, 6): (15, 0, -1), (15, 8): (15, 0, -1),
             (16, 0): (16, 0, -1), (16, 7): (16, 0, -1),
             (17, 0): (17, 0, 3), (17, 3): (17, 0, 3), (17, 4): unsupported,
             (18, 0): unsupported,
@@ -55,12 +55,12 @@ def main():
         for (major, minor), want in cases.items():
             got = run(['for', str(major), str(minor)])
             assert got == want, ((major, minor), got, want)
-        assert run(['for', '15', '8']) == (15, 6, 8)
-        # iOS 15.6 enables patching, automatic patching, launch gating, App Store installer, store and decryption; export and widgets stay off.
+        assert run(['for', '15', '8']) == (15, 0, -1)
+        # iOS 15 enables patching, automatic patching, launch gating, App Store installer, store and decryption; export and widgets stay off.
         flags = subprocess.check_output([binary, 'for', '15', '6'], text=True).split()
         assert flags[3:11] == ['1', '1', '1', '1', '1', '1', '0', '0'], flags
         for env, want in [({}, (16, 0, -1)), ({'ENCORE_SYSTEM': '16'}, (16, 0, -1)),
-                          ({'ENCORE_SYSTEM': '15.6'}, (15, 6, 8)), ({'ENCORE_SYSTEM': '15.8'}, (15, 6, 8)), ({'ENCORE_SYSTEM': '15.5'}, unsupported),
+                          ({'ENCORE_SYSTEM': '15.6'}, (15, 0, -1)), ({'ENCORE_SYSTEM': '15.8'}, (15, 0, -1)), ({'ENCORE_SYSTEM': '14.8'}, unsupported),
                           ({'ENCORE_SYSTEM': '17'}, (17, 0, 3)), ({'ENCORE_SYSTEM': '17.3'}, (17, 0, 3)),
                           ({'ENCORE_SYSTEM': '17.4'}, unsupported), ({'ENCORE_SYSTEM': '99'}, unsupported),
                           ({'ENCORE_SYSTEM': 'bogus'}, unsupported)]:

@@ -260,6 +260,7 @@ def compile_objects(work, modern=False, ios15=False):
             c('../older15/runtime/TrivialProperty.s', clang + desk, False)
             c('../older15/runtime/UnknownCase.s', clang + desk, False)
             c('../older15/runtime/MachO15.c', cdesk, False)
+            c('../older15/runtime/Unique.c', cdesk, False)
             c('../older15/frameworks/PathShapes15.c', cdesk, False)
             for source in ('EditMenu15.m', 'Classes15.m', 'Methods15.m'):
                 c('../older15/uikit/' + source)

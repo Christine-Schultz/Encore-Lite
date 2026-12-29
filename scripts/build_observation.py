@@ -19,7 +19,7 @@ PROVIDER = '/usr/lib/swift/' + OVERLAY
 OUTPUT = ROOT / ('build/ios15/19G71/observation' if IOS15 else 'build/observation')
 SDK = Path(os.environ.get('ENCORE_IOS15_TBDS' if IOS15 else 'ENCORE_IOS16_TBDS',
                          str(ROOT / ('build/ios15/19G71/tbds' if IOS15 else 'build/sdk131/ios16_tbds')))).resolve()
-PLATFORM = '15.6' if IOS15 else '16.0'
+PLATFORM = '15.0' if IOS15 else '16.0'
 
 
 def run(*args):

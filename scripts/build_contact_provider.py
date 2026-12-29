@@ -49,7 +49,7 @@ def build(work):
         run('install_name_tool', '-change', '/System/iOSSupport/usr/lib/EncoreApps16.dylib', '/usr/lib/EncoreApps16.dylib', lib)
     for path in [lib, test]:
         if IOS15 and path == lib:
-            target_platform(path, device=True, minimum=0x0f0600)
+            target_platform(path, device=True, minimum=0x0f0000)
         else:
             target_platform(path, device=True, preserve_minimum=True)
         run('codesign', '-fs', '-', path)

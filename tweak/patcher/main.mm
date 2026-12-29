@@ -71,7 +71,6 @@ extern "C" int proc_pidpath(int, void *, uint32_t);
 #ifndef ENCORE_JAILBREAK
 #define ENCORE_JAILBREAK ENCORE_ROOTFUL
 #endif
-static const bool kEmbeds = ENCORE_JAILBREAK != ENCORE_ROOTFUL;
 
 // iOS's own folders. The tests on a Mac have theirs elsewhere (tweak/tests/state.py).
 static NSString *onPhone(NSString *path) {
@@ -101,6 +100,8 @@ static NSString *jailbreakPath(NSString *path) { return [jailbreakRoot() stringB
 static NSString *const kState = ENCORE_JAILBREAK == ENCORE_ROOTLESS ? onPhone(@"/var/root/Library/encore-lite") : jailbreakPath(@"/var/lib/encore-lite");
 // Where the half for this iOS has its files.
 static const ELSystem *const kSystem = ELSystemHere() ?: &kSystem16;       // needsSystem() refuses an iOS that is neither
+// iOS 15 works the same everywhere: a rootful package has iOS 16's library in /usr/lib.
+static const bool kEmbeds = ENCORE_JAILBREAK != ENCORE_ROOTFUL || kSystem->major == 15;
 static NSString *forSystem(NSString *path) {
     if (!kSystem->byMinor) return jailbreakPath(path);
     return [jailbreakPath(path) stringByAppendingFormat:@"/%@", ELSystemFolder()];

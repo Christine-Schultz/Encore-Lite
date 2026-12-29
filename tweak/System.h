@@ -1,6 +1,6 @@
 #pragma once
 // Which part of Encore Lite a phone uses. The hooks, encore-patch and the control app are built once and are the same everywhere: what differs
-// between iOS 15.6 to 15.8, 16 and 17 is in ios15/system.h, ios16/system.h and ios17/system.h, and each has its own libraries. Nobody who uses it has to know.
+// between iOS 15, 16 and 17 is in ios15/system.h, ios16/system.h and ios17/system.h, and each has its own libraries. Nobody who uses it has to know.
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -24,7 +24,7 @@ enum {
 typedef struct {
     int major, oldestMinor, newestMinor;    // supported minor range; newestMinor -1: for all
     bool byMinor;                           // the libraries and lists are in a folder for each minor version: .../17.3
-    int lastFolder;                         // the last of those folders, for all versions after it too; 0: there is one for each
+    const char *folder;                     // or one folder for all of them, by this name
     const char *const *provided; size_t providedCount;      // the libraries that take the place of the system's, by install name
     const char *runtimeHooks;               // empty: leave them
     bool fromOriginals;                     // updating a patch starts again from the App Store's files
@@ -63,8 +63,8 @@ static inline const ELSystem *ELSystemHere(void) {
 static inline NSString *ELSystemFolder(void) {
     const ELSystem *here = ELSystemHere();
     if (!here || !here->byMinor) return @"";
-    const long minor = (long)NSProcessInfo.processInfo.operatingSystemVersion.minorVersion;
-    return [NSString stringWithFormat:@"%d.%ld", here->major, here->lastFolder && minor > here->lastFolder ? (long)here->lastFolder : minor];
+    if (here->folder) return @(here->folder);
+    return [NSString stringWithFormat:@"%d.%ld", here->major, (long)NSProcessInfo.processInfo.operatingSystemVersion.minorVersion];
 }
 // "iOS 16", for messages.
 static inline NSString *ELSystemName(void) {

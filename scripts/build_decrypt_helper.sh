@@ -1,7 +1,7 @@
 #!/bin/bash
 # Build the vendored ipadecrypt on-device decrypt helper (see third_party/ipadecrypt-helper).
 #   build_decrypt_helper.sh          iOS 16+ helper -> build/decrypt/ipadecrypt-helper-arm64
-#   build_decrypt_helper.sh --ios15  iOS 15.6 helper -> build/ios15/19G71/decrypt/ipadecrypt-helper-arm64
+#   build_decrypt_helper.sh --ios15  iOS 15 helper -> build/ios15/19G71/decrypt/ipadecrypt-helper-arm64
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SRC=third_party/ipadecrypt-helper
@@ -12,8 +12,8 @@ case "${1:-}" in
 esac
 if [ "$mode" = ios15 ]; then
   SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-  target=arm64-apple-ios15.6
-  min=15.6
+  target=arm64-apple-ios15.0
+  min=15.0
   OUT=build/ios15/19G71/decrypt
 else
   SDK=$(xcrun --show-sdk-path)

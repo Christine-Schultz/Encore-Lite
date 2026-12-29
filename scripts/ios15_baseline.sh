@@ -26,7 +26,7 @@ out=build/sdk131/ios16_tbds
 digest=2517062048f0f6a39ee583271e5f2f2cb5e4c40c7cb32bf2e92909e727bb984b
 url='https://updates.cdn-apple.com/2023FallFCS/fullrestores/042-55954/2E3BA2A8-D348-4DBD-97D2-D06AE513AAC0/iPhone10,3,iPhone10,6_16.7_20H19_Restore.ipsw'
 ;;
-*) echo "Expected 19G71 or 20H19" >&2; exit 2 ;;
+*) echo "Expected 19G71 or 20H19 (15.0: ipsw download ipsw --device iPhone8,1 --build 19A346 --dyld, then build_ios16_tbds.py --cache ... --out build/ios15/19A346/tbds)" >&2; exit 2 ;;
 esac
 curl --fail --location --retry 3 --silent --show-error "$url" -o "$work/os.ipsw"
 echo "$digest  $work/os.ipsw" | shasum -a 256 -c -

@@ -7,7 +7,7 @@ Output: build/tweak/dev.px86.encore-lite_<version>_<architecture>.deb. The archi
 for, not which chip: iphoneos-arm is rootful, iphoneos-arm64 rootless and iphoneos-arm64e RootHide. No Apple files go in;
 components() lists everything.
 
-One package for iOS 15.6 to 15.8, iOS 16 and 17.0 to 17.3: ios15/, ios16/ and ios17/ have what is for one of them, and everything else here is shared.
+One package for iOS 15, iOS 16 and 17.0 to 17.3: ios15/, ios16/ and ios17/ have what is for one of them, and everything else here is shared.
 """
 import hashlib
 import io
@@ -56,8 +56,8 @@ def run(*args):
 
 
 def device(sources, name, *flags, entitlements=None, architectures=('arm64',), minimum=None):
-    """Compile for the phone. With minimum (an iOS version number, for the 15.6-capable RootHide package) the iPhoneOS SDK and deployment
-    target are used directly, so ARC does not reference libobjc entry points iOS 15.6 lacks; otherwise the Mac SDK's Catalyst side is used.
+    """Compile for the phone. With minimum (an iOS version number, 15.0 for the packages) the iPhoneOS SDK and deployment
+    target are used directly, so ARC does not reference libobjc entry points iOS 15 lacks; otherwise the Mac SDK's Catalyst side is used.
 
     A program for apps is arm64 on every chip, as the apps are. What goes into iOS's own programs has to be arm64e too, which they are
     from the A12 on."""
@@ -158,9 +158,9 @@ def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v
     binaries = {
         # Each system's own half. Which one is used is decided on the phone (System.h).
         **ios16.programs(embeds, side_by_side), **ios17.programs(embeds),
-        **ios15.programs(embeds, side_by_side),
+        **ios15.programs(side_by_side),
         'usr/bin/encore-patch': patcher,
-        'usr/libexec/encore-lite/decrypt': build / ('ios15/19G71/decrypt/ipadecrypt-helper-arm64' if embeds else 'decrypt/ipadecrypt-helper-arm64'),
+        'usr/libexec/encore-lite/decrypt': build / 'ios15/19G71/decrypt/ipadecrypt-helper-arm64',
         'usr/libexec/encore-lite/encore-decrypt': decrypt_v5,   # v5 (iOS 26/27) decrypt via hermes
         'usr/libexec/encore-lite/widget-memory': outside_the_sandbox(widgets) if number == 2 else widgets,
         TWEAKS + 'EncoreInstaller.dylib': installer,
@@ -170,7 +170,7 @@ def components(jailbreak, patcher, installer, launch, store, cellular, decrypt_v
     }
     texts = {
         **ios16.texts(data), **ios17.texts(embeds),
-        **ios15.texts(embeds),
+        **ios15.texts(),
         TWEAKS + 'EncoreInstaller.plist': HERE / 'installer/EncoreInstaller.plist',
         TWEAKS + 'EncoreLaunch.plist': HERE / 'launch/EncoreLaunch.plist',
         TWEAKS + 'EncoreStore.plist': HERE / 'store/EncoreStore.plist',
@@ -225,9 +225,9 @@ def archive(files):
 def package(architecture, files):
     root, embeds = JAILBREAKS[architecture][1:3]
     if embeds:
-        firmware, systems, darwin = '15.6', 'iOS 15.6 to 15.8, iOS 16 or iOS 17.0 to 17.3', '21.6.*|22.*|23.[0-3].*'
+        firmware, systems, darwin = '15.0', 'iOS 15, iOS 16 or iOS 17.0 to 17.3', '21.*|22.*|23.[0-3].*'
     else:
-        firmware, systems, darwin = '16.0', 'iOS 16', '22.*'
+        firmware, systems, darwin = '15.0', 'iOS 15 or iOS 16', '21.*|22.*'
     fill = lambda name: (HERE / 'package' / name).read_text().replace('@ARCHITECTURE@', architecture).replace('@ROOT@', root).replace('@FIRMWARE@', firmware).replace('@SYSTEMS@', systems).replace('@DARWIN@', darwin).replace(
         '@STATE@', '/var/root/Library/encore-lite' if architecture == 'iphoneos-arm64' else '/var/lib/encore-lite')     # kState in main.mm
     files = {root.lstrip('/') + '/' * bool(root) + name: file for name, file in files.items()}
@@ -266,8 +266,7 @@ def main():
         hosts = [pool.submit(host, number) for number in (0, 1)]
         built = {}
         for architecture, (number, root, _embeds, _system) in JAILBREAKS.items():
-            minimum = 0x0f0600 if _embeds else None         # the rootful package is for iOS 16 only
-            kit = ('-framework', 'UIKit') if minimum is not None else UIKIT
+            minimum, kit = 0x0f0000, ('-framework', 'UIKit')
             built[architecture] = (
                 pool.submit(device, PATCHER, architecture + '/encore-patch', '-std=c++17', '-DENCORE_JAILBREAK=%d' % number,
                             entitlements=HERE / 'patcher/entitlements.plist', minimum=minimum),
