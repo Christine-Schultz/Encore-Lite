@@ -6,6 +6,16 @@ set -e
 libs="${1:?usage: mac_hatch_inline.sh <provided-libs-dir> [ipa]}"
 ipa="${2:-com.facebook.hatch_v21.0_und3fined.ipa}"
 command -v ldid >/dev/null || { echo "install ldid: brew install ldid"; exit 1; }
+# Assemble a flat provided-libs dir from wherever the handoff put them.
+flat="$(mktemp -d)/provided-libs"; mkdir -p "$flat"
+for name in EncoreApps16.dylib EncoreUIKit16.dylib libswiftObservation.dylib \
+            libswiftSynchronization.dylib libswift_errno.dylib \
+            libswift_stdio.dylib libswift_signal.dylib \
+            ImagePlayground ContactProvider; do
+  found="$(find "$libs" -name "$name" -type f | head -1)"
+  [ -n "$found" ] && cp "$found" "$flat/$name" || echo "missing: $name"
+done
+libs="$flat"
 src="$(dirname "$0")/inlinehook.c"
 tmp="$(mktemp -d)"
 clang -target arm64-apple-ios16.0 -O2 -fno-stack-protector -c "$src" -o "$tmp/inlinehook.o"
