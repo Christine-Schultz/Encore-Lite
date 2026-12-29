@@ -32,3 +32,13 @@ extension Never: @retroactive ShapeStyle {}
     var body: Body { get }
     static var _controlType: any Any.Type { get }
 }
+#if ENCORE_IOS15
+// What the generated WidgetKit (scripts/inert_module.py) says a control looks like.
+@available(iOS 18.0, *)
+@frozen public struct EmptyControlWidgetTemplate: ControlWidgetTemplate {
+    public typealias Body = EmptyControlWidgetTemplate
+    @inlinable public init() {}
+    public var body: EmptyControlWidgetTemplate { self }
+    public static var _controlType: any Any.Type { EmptyControlWidgetTemplate.self }
+}
+#endif

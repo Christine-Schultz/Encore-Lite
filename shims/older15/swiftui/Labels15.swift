@@ -130,8 +130,8 @@ extension HorizontalAlignment {
 // MARK: - A view behind another that depends on what it reports
 
 @frozen public struct _BackgroundPreferenceModifier<Key: PreferenceKey, Background: View>: ViewModifier {
-    public var alignment: Alignment
     public var transform: (Key.Value) -> Background
+    public var alignment: Alignment
     @inlinable public init(alignment: Alignment, @ViewBuilder transform: @escaping (Key.Value) -> Background) { (self.alignment, self.transform) = (alignment, transform) }
     public func body(content: Content) -> some View { content.background(Key._delay { value in value._force { EncoreAligned(alignment: alignment, content: transform($0)) } }) }
 }

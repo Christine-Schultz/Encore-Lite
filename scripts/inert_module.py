@@ -97,7 +97,7 @@ def parse(lines, at=0):
 SOME = {'ResolverSpecification': 'EmptyResolverSpecification<SELF>', 'ParameterSummary': 'IntentParameterSummary<SELF>',
         'IntentResult': 'IntentResultContainer<Swift::Never, Swift::Never, Swift::Never, Swift::Never>',
         'ShowsSnippetView': 'IntentResultContainer<Swift::Never, Swift::Never, _SnippetViewContainer, Swift::Never>',
-        'AppShortcutOptionsCollectionSpecification': 'EncoreOptions<Value>', 'WidgetConfiguration': 'EmptyWidgetConfiguration', 'ChartContent': 'BuilderEmpty', 'Chart3DContent': 'BuilderEmpty'}
+        'AppShortcutOptionsCollectionSpecification': 'EncoreOptions<Value>', 'WidgetConfiguration': 'EmptyWidgetConfiguration', 'ControlWidgetTemplate': 'EmptyControlWidgetTemplate', 'ControlWidgetConfiguration': 'EmptyControlWidgetConfiguration', 'ChartContent': 'BuilderEmpty', 'Chart3DContent': 'BuilderEmpty'}
 # Property wrappers that apps use in types of their own, outside of any intent: what is put in comes out again.
 STORED = {'EntityProperty', 'IntentParameter', 'AppDependency'}
 # How a class of the system is made.
@@ -430,7 +430,8 @@ def generate(module, rounds=80, verbose=True, also=()):
 
 ALSO = {'AppIntents': ('AppIntentsTypeSupport',)}
 PARTS = ('WidgetKit', 'StoreKit', 'VisionKit')          # iOS 15 has these, in an older form: only what is new
-MODULES = ('ActivityKit', 'AppIntents', 'Charts', 'ExtensionFoundation', '_AppIntents_SwiftUI', '_AppIntents_UIKit', 'WidgetKit', 'StoreKit', 'VisionKit', 'DeveloperToolsSupport')
+YIELD = (*PARTS, 'DeveloperToolsSupport')      # and these step back for what is written by hand (ImageResource, ColorResource)
+MODULES = ('_PassKit_SwiftUI', 'ActivityKit', 'AppIntents', 'Charts', 'ExtensionFoundation', '_AppIntents_SwiftUI', '_AppIntents_UIKit', 'WidgetKit', 'StoreKit', 'VisionKit', 'DeveloperToolsSupport')
 
 
 def objects():

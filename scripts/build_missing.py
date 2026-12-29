@@ -256,6 +256,14 @@ def compile_objects(work, modern=False, ios15=False):
             sw('EncoreSwiftUI16', sorted(older15.glob('*.swift')), 'swiftui16.o', 'SwiftUI', extra=checks_off + ['-suppress-warnings'])
             c(older15 / 'LayoutEngine.c', cdesk, False)
             c('../older15/runtime/TrivialProperty.s', clang + desk, False)
+            c('../older15/runtime/UnknownCase.s', clang + desk, False)
+            c('../older15/runtime/MachO15.c', cdesk, False)
+            c('../older15/frameworks/PathShapes15.c', cdesk, False)
+            for source in ('EditMenu15.m', 'Classes15.m', 'Methods15.m'):
+                c('../older15/uikit/' + source)
+            module('EncoreStoreValue', ROOT / 'shims/older15/frameworks/stub/StoreValue.swift', 'StoreKit')
+            for source, abi in (('StoreKit15', 'StoreKit'), ('StoreValue15', 'StoreKit'), ('Hashing15', 'CoreMedia'), ('AVFoundation15', 'AVFoundation'), ('FileTypes15', 'UniformTypeIdentifiers'), ('UIKit15', 'UIKit'), ('Paths15', 'CoreGraphics'), ('FamilyFilter', None)):
+                sw('Encore' + source, ['../older15/frameworks/%s.swift' % source], 'older15-%s.o' % source, abi, extra=checks_off + noauto + ['-suppress-warnings', '-enable-experimental-feature', 'ModuleSelector'])
             for name, source, abi in (('EncoreLock15', 'runtime/Lock16.swift', 'os'), ('EncoreTransferable15', 'transferable/Transferable15.swift', 'CoreTransferable'),
                                       ('EncorePhotos15', 'photos/PhotosPicker15.swift', '_PhotosUI_SwiftUI')):
                 sw(name, [older15.parent / source], name + '.o', abi, extra=checks_off + ['-suppress-warnings', '-Xfrontend', '-disable-cross-import-overlays'])
@@ -520,9 +528,18 @@ def name_the_rest(objects, work, ios15=None):
     names = [n for n in have if n.startswith('_$s')]
     text = subprocess.run(['xcrun', 'swift-demangle'], input='\n'.join(names + todo) + '\n', capture_output=True, text=True,
                           check=True).stdout.splitlines()
+    # A generated part (inert_module.py) may hold a second copy of a type inside a type, which iOS 15 has. Nothing of that copy is meant.
+    generated = set().union(*(defined(o) for o in objects if '/part-' in str(o) or Path(o).name.startswith('inert-')), set())
+    copies = ()
+    if generated:
+        types = [n for n in there if n.endswith('Mn')]
+        known = subprocess.run(['xcrun', 'swift-demangle'], input='\n'.join(types) + '\n', capture_output=True, text=True, check=True).stdout.splitlines()
+        known = set(map(meaning, known))
+        copies = tuple(n[:-2] for n, demangled in zip(names, text) if n.endswith('Mn') and n in generated and n not in there and meaning(demangled) in known)
     ours = {}
     for name, demangled in zip(names, text):
-        ours.setdefault(meaning(demangled), []).append(name)
+        if not (copies and name in generated and name.startswith(copies)):
+            ours.setdefault(meaning(demangled), []).append(name)
     # Apps name the table of a type that conforms to a protocol of its own framework. Here the two are in different modules when
     # the protocol is one that iOS 16 has, and then the compiler makes no table to name.
     for name, demangled in zip(names, text):
@@ -533,6 +550,8 @@ def name_the_rest(objects, work, ios15=None):
     lines, tables, left = [], [], []
     for name, demangled in zip(todo, text[len(names):]):
         found = [n for n in ours.get(meaning(demangled), []) if not re.search(r'(Tf\d|Tm|TA|WO[a-z])', n)]
+        if len(found) > 1:          # what is written by hand goes first
+            found = [n for n in found if n not in generated] or found
         if len(found) == 1:
             lines.append('.globl %s\n.set %s, %s\n' % (name, name, found[0]))
             have.add(name)

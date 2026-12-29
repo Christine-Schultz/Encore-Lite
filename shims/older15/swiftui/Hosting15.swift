@@ -75,10 +75,21 @@ extension UIHostingConfiguration where Background == EmptyView {
         if window == nil { host.willMove(toParent: nil); host.removeFromParent() }
         else if let parent = responder as? UIViewController, host.parent !== parent { parent.addChild(host); host.didMove(toParent: parent) }
     }
+    // The size the content wants by itself, or for a width. What takes any height (a color, a spacer) has the height it wants by itself.
+    private func wanted(_ width: CGFloat?) -> CGSize {
+        var ideal = host.view.intrinsicContentSize
+        if !ideal.width.isFinite || ideal.width < 0 { ideal.width = 0 }
+        if !ideal.height.isFinite || ideal.height < 0 { ideal.height = 0 }
+        guard let width else { return ideal }
+        let height = host.sizeThatFits(in: CGSize(width: width, height: .infinity)).height
+        return CGSize(width: width, height: height.isFinite ? height : ideal.height)
+    }
+    override var intrinsicContentSize: CGSize { bounds.width > 0 ? CGSize(width: wanted(nil).width, height: wanted(bounds.width).height) : wanted(nil) }
+    override func sizeThatFits(_ size: CGSize) -> CGSize { wanted(size.width > 0 && size.width < 10000 ? size.width : nil) }
+    override func systemLayoutSizeFitting(_ targetSize: CGSize) -> CGSize { systemLayoutSizeFitting(targetSize, withHorizontalFittingPriority: .fittingSizeLevel, verticalFittingPriority: .fittingSizeLevel) }
     override func systemLayoutSizeFitting(_ targetSize: CGSize, withHorizontalFittingPriority horizontal: UILayoutPriority, verticalFittingPriority vertical: UILayoutPriority) -> CGSize {
-        let width = horizontal == .required && targetSize.width > 0 ? targetSize.width : .infinity
-        var size = host.sizeThatFits(in: CGSize(width: width, height: .infinity))
-        if width != .infinity { size.width = width }
+        var size = wanted(horizontal == .required && targetSize.width > 0 && targetSize.width < 10000 ? targetSize.width : nil)
+        if vertical == .required && targetSize.height > 0 && targetSize.height < 10000 { size.height = targetSize.height }
         return size
     }
 }
@@ -96,7 +107,11 @@ extension UIHostingConfiguration where Background == EmptyView {
 
     private func draw<R>(_ body: (CGSize, UIView) -> R) -> R? {
         let host = UIHostingController(rootView: content.ignoresSafeArea())
-        let size = host.sizeThatFits(in: CGSize(width: proposedSize.width ?? .infinity, height: proposedSize.height ?? .infinity))
+        let ideal = host.view.intrinsicContentSize
+        var size = proposedSize.width == nil && proposedSize.height == nil ? ideal
+            : host.sizeThatFits(in: CGSize(width: proposedSize.width ?? .infinity, height: proposedSize.height ?? .infinity))
+        if !size.width.isFinite || size.width > 20000 { size.width = ideal.width }
+        if !size.height.isFinite || size.height > 20000 { size.height = ideal.height }
         guard size.width > 0, size.height > 0, size.width < 20000, size.height < 20000 else { return nil }
         // It is only drawn in a window; this one is outside of the screen.
         let window = UIWindow(frame: CGRect(origin: CGPoint(x: -30000, y: 0), size: size))

@@ -345,7 +345,7 @@ def compile_all(work, *, mobile=False, diagnostics=(), ios15=False):
             objects = build_missing.hide(objects, real, work)
             if ios15:       # whole frameworks (inert_module.py): what other parts have of them, for an iOS that lacks a few names, steps back
                 import inert_module
-                parts = [o for o in missing if Path(o).name in ['inert-%s.o' % m for m in inert_module.PARTS]]
+                parts = [o for o in missing if Path(o).name in ['inert-%s.o' % m for m in inert_module.YIELD]]
                 whole = [o for o in missing if Path(o).name.startswith('inert-') and o not in parts]
                 names = set().union(*(build_missing.defined(o) for o in whole))
                 others = [o for o in missing if o not in whole and o not in parts]
@@ -353,6 +353,8 @@ def compile_all(work, *, mobile=False, diagnostics=(), ios15=False):
                 objects, missing = build_missing.hide(objects, names, work), whole + build_missing.hide(others, names, work / 'apart')
                 # Of a framework that iOS 15 has in part, what is written by hand goes first, and a type is never made of both.
                 have = set().union(*(build_missing.defined(o) for o in [*objects, *missing] if str(o).endswith('.o')))
+                # Nor is anything that iOS 15 has: the rest of the library would find the empty one here instead of the system's.
+                have |= build_missing.swift_names(os.environ.get('ENCORE_IOS15_TBDS', ROOT / 'build/ios15/19G71/tbds'))
                 for o in parts:
                     name = Path(o).stem[len('inert-'):]
                     module = '_$s%d%s' % (len(name), name)

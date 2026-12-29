@@ -19,7 +19,7 @@ import SwiftUI
     }
 }
 
-private func uneven(_ rect: CGRect, _ radii: EncoreSwiftUI16::RectangleCornerRadii, _ style: RoundedCornerStyle) -> Path {
+func uneven(_ rect: CGRect, _ radii: EncoreSwiftUI16::RectangleCornerRadii, _ style: RoundedCornerStyle) -> Path {
     guard rect.width > 0, rect.height > 0, !rect.isInfinite, !rect.isNull else { return Path() }
     let limit = min(rect.width, rect.height) / 2
     func limited(_ radius: CGFloat) -> CGFloat { min(max(radius, 0), limit) }

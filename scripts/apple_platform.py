@@ -29,7 +29,9 @@ def target_platform(path, device=False, *, preserve_minimum=False, minimum=None)
             # Some symbols name UIKit a second time, the way older systems have it.
             new = re.sub(r'^/System/iOSSupport(/System/Library/Frameworks/[^/]+\.framework/[^/]+)$', r'\1', new)
             if '/AppKit.framework/' in new or '/iOSSupport/' in new:
-                raise ValueError(f'Desktop dependency in phone build: {new}')
+                listing = subprocess.run(['nm', '-mu', str(path)], capture_output=True, text=True).stdout
+                names = re.findall(r'external (\S+) \(from %s\)' % Path(new).name, listing)
+                raise ValueError(f'Desktop dependency in phone build: {new}, for {", ".join(names[:8]) or "nothing"}')
             if new != old:
                 data[start:end] = (new.encode() + b'\0').ljust(end - start, b'\0')
         offset += size

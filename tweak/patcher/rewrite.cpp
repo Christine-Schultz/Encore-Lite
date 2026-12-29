@@ -94,6 +94,8 @@ const std::map<std::string, std::string> kRenamed = {
     {"_$s7SwiftUI5ImageV10systemName13variableValueACSS_SdSgtcfC", "_$encoreImageSystemVariable"},
     {"_$s10Foundation19AttributedSubstringV13setAttributesyyAA18AttributeContainerVF", "_$encoreSetAttributes"},
     {"__availability_version_check", "_encore_availability_check"},
+    // Only the library for iOS 15 has this one: sizes of the Lock Screen are taken out.
+    {"_$s7SwiftUI19WidgetConfigurationP0C3KitE17supportedFamiliesyQrSayAD0C6FamilyOGF", "_$encoreSupportedFamilies"},
 };
 
 const std::string kSectionCreate = "_$s7SwiftUI7SectionV6create10isExpanded7content6header6footerACyxq_q0_GAA7BindingVySbGSg_q_xq0_tFZ";
@@ -592,10 +594,12 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         e.name = rep; setOrdinal(data, e, compat); report.redirected++;
         return true;
     };
-    // Which property of a type is meant, for key paths. iOS 15 cannot do without: zero says that the program describes it itself.
-    auto trivialProperty = [&](Import &e) {
-        static const std::string rep = "_encore_trivial_property";
-        if (!S.preferHostProviders || !ends(e.name, "MV") || !inExports(rep) || e.name.size() < rep.size()) return false;
+    // Data that iOS 15 cannot do without. Which property of a type is meant, for key paths: zero says that the program describes it
+    // itself. And the number of an enum's case, which a program reads before it compares: one that no case has.
+    auto dataStandIn = [&](Import &e) {
+        if (!S.preferHostProviders) return false;
+        const std::string rep = ends(e.name, "MV") ? "_encore_trivial_property" : ends(e.name, "WC") ? "_encore_unknown_case" : "";
+        if (rep.empty() || !inExports(rep) || e.name.size() < rep.size()) return false;
         memset(data.data() + e.nameOffset, 0, e.name.size());
         memcpy(data.data() + e.nameOffset, rep.data(), rep.size());
         e.name = rep; setOrdinal(data, e, compat); report.redirected++;
@@ -605,7 +609,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (!eligible(e)) continue;
         const std::string leaf = encore_library_leaf(e.library); const std::string &n = e.name;
         if (passed.count(n)) {
-            if (asyncStandIn(e) || trivialProperty(e)) continue;
+            if (asyncStandIn(e) || dataStandIn(e)) continue;
             setWeak(data, e, true); setOrdinal(data, e, compat); note(report.missingNames, n);
             continue;
         }
@@ -621,7 +625,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             if (e.library != S.compatPath && isSystem(e.library) && inExports(n) && !sys.has(e.library, n)) { setOrdinal(data, e, compat); report.redirected++; }
             else if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; }
             // An app for iOS 16 or later calls what was new there without asking, also what it links weakly for its extensions' sake.
-            else if (S.preferHostProviders && e.format != 4 && missingHere(e, leaf, overlay)) { if (!asyncStandIn(e) && !trivialProperty(e)) note(report.missingNames, n); }
+            else if (S.preferHostProviders && e.format != 4 && missingHere(e, leaf, overlay)) { if (!asyncStandIn(e) && !dataStandIn(e)) note(report.missingNames, n); }
             continue;
         }
         if (e.library == S.compatPath && !inExports(n) && !reexported(n)) {     // from an older compat library
@@ -640,7 +644,7 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
         if (overlay) { setOrdinal(data, e, overlayOrdinal("/usr/lib/swift/libswift" + leaf + ".dylib")); report.redirected++; continue; }
         if (!moved.empty()) { setOrdinal(data, e, overlayOrdinal(moved)); report.redirected++; continue; }
         if (e.format == 4) continue;                         // nobody has it: its name cannot be changed here
-        if (asyncStandIn(e) || trivialProperty(e)) continue;
+        if (asyncStandIn(e) || dataStandIn(e)) continue;
         setWeak(data, e, true); report.weakened++;           // nothing provides it: NULL instead of stopping dyld
         note(report.missingNames, n);
     }
@@ -667,7 +671,8 @@ Bytes encore_rewrite_macho(Bytes original, const RewriteSettings &S, const Findi
             if (!e.weak || e.ordinal == compat || e.ordinal < 1 || e.ordinal > now.libraries.size() || !isSystem(e.library)) continue;
             if (!plainFunction(e.name) || inExports(e.name)) continue;
             // iOS 15 lacks whole frameworks that apps tell things at launch (AppIntents, Charts, ActivityKit): there, in all of them.
-            if (S.preferHostProviders ? !starts(e.name, "_$s") : !kStandInModules.count(mangledModule(e.name))) continue;
+            // The functions of C too, where the program only calls them.
+            if (!S.preferHostProviders && !kStandInModules.count(mangledModule(e.name))) continue;
             const auto leaf = encore_library_leaf(e.library);
             bool absent = sys.listed(e.library) ? !sys.has(e.library, e.name) :
                           known(found.missing, leaf, e.name) || unavailable(e.library, leaf, found, sys);

@@ -553,10 +553,13 @@ static void scanCommands(const struct mach_header_64 *mh, ImageInfo *info) {
 static bool eligible(const char *name, bool relinked) {
     size_t n = strlen(name);
     if (relinked && strncmp(name, "_$s", 3)) return strncmp(name, "_OBJC_", 6) != 0;   // C functions
+#ifdef ENCORE_IOS15
+    if (strncmp(name, "_$s", 3)) return strncmp(name, "_OBJC_", 6) != 0;               // C functions that are only called
+#endif
     if (strncmp(name, "_$s", 3)) return false;
     if (isAsync(name)) return false;
     static const char *const nonFunction[] = {"Mn", "Mp", "Mc", "MV", "VN", "ON", "CN", "WP", "Wl", "Tl", "Tq",
-                                              "Tn", "QOMQ", "Mo", "MF", "Ml", "TL", "Tb", "Tu", "vM", "vr"};
+                                              "Tn", "QOMQ", "Mo", "MF", "Ml", "TL", "Tb", "Tu", "vM", "vr", "WC"};
     for (size_t i = 0; i < sizeof nonFunction / sizeof *nonFunction; i++) {
         size_t m = strlen(nonFunction[i]);
         if (n >= m && !strcmp(name + n - m, nonFunction[i])) return false;
