@@ -100,3 +100,22 @@ Needed from the user to continue past this point: the Mac build outputs
 (or access to that machine), a real decrypted test IPA with
 MinimumOSVersion > 16, and TrollStore install/launch results or crash logs
 from the iOS 16.6.1 device.
+
+## Device verification update (2026-12-29)
+
+- TrollStore install of unsigned patched output: VERIFIED
+  (iPhone 12 Pro, iOS 16.6.1).
+- com.facebook.hatch v21.0 (MinimumOS 18.0): dyld loading verified after
+  force-redirecting all compat-implemented symbols; launch crashes in app
+  code. Upstream docs/RUNTIME.md: this app needs tweak-injection hooks for
+  Swift runtime repairs. TrollFools injection experiments: inline patching
+  of dyld-cache code is BLOCKED in a TrollStore process (mprotect refused);
+  a GOT-rebinding MSHookFunction was found and called by EncoreApps16 and
+  patched most targets, but the crash site is unchanged (system-internal
+  calls do not go through the app GOT). Not a valid hookless test.
+- Phase 6 launch: VERIFIED with PasteNow 2.47 (app.pastenow.PasteNow,
+  MinimumOS 17.6, decrypted): 6 Mach-O rewritten, 3 libraries embedded,
+  MinimumOS lowered to 16.6.1, unsigned output installed via TrollStore
+  and opened successfully on iPhone 12 Pro / iOS 16.6.1 (user report
+  2026-12-29). Keyboard extension point com.apple.keyboard-service did
+  not block installation.
