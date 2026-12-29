@@ -194,6 +194,18 @@ def libraries(phone):
     assert [Path(p).parent.name for p in waits] == ['lacks'], waits
 
 
+def left_out(phone):
+    """The App Store leaves Swift's Span library out for iOS 26, which the phone reports. An app that fits this iOS does not open without it."""
+    span = 'libswiftCompatibilitySpan.dylib'
+    for name, own, load in (('A', False, '@rpath/' + span), ('B', True, '@rpath/' + span), ('C', False, None)):
+        path = phone.app(name, identifier='com.example.' + name.lower(), minimum='15.0', load=load)
+        (path / 'Frameworks').mkdir()
+        if own: (path / 'Frameworks' / span).write_bytes(b'')
+    phone.auto()
+    listed = {a['id']: a for a in plistlib.loads((phone.state / 'status.plist').read_bytes())}
+    assert set(listed) == {'com.example.a'} and listed['com.example.a']['minimum'] == '26.0', listed
+
+
 def anyway(phone):
     """An app that runs without a patch is left as it is, unless that is asked for or it was patched before (HEPIQ, which lost its patch in an update)."""
     phone.more = {'ENCORE_TEST_IOS': '16.7' if phone.system == '16' else '17.3'}
@@ -454,7 +466,7 @@ def shared(phone):
 
 
 def main():
-    cases = [(c, '16') for c in (already, picked, upgraded, shared, stopped, anyway, libraries, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (already, picked, upgraded, nowhere, late, arrival, anyway, stopped)]
+    cases = [(c, '16') for c in (already, picked, upgraded, shared, stopped, anyway, libraries, left_out, nowhere, itself, somewhere, a_file, impossible, arrival, replaced, asked, later)] + [(c, '17') for c in (already, picked, upgraded, nowhere, late, arrival, anyway, stopped)]
     cases += [(c, '15.6') for c in (isolated, allApps, exportBlocked)]
 
     def one(case):

@@ -182,7 +182,8 @@ ALWAYS = ['../tweak/ios17/compat/SwiftDataSystem.c', 'mobile/HookNotice.c', 'mob
           '../tweak/ios17/compat/Encore17.c']
 # Exported although iOS 17.0 has them (the reasons are in docs/REWRITE-IOS16.md), and the stand-ins the patcher names.
 FORCED = ['_swift_getAssociatedTypeWitness', '_swift_getAssociatedConformanceWitness', '_swift_getTypeByMangledNameInContext',
-          '_swift_getTypeByMangledNameInContextInMetadataState', '_$sSa10FoundationE19_bridgeToObjectiveCSo7NSArrayCyF']
+          '_swift_getTypeByMangledNameInContextInMetadataState', '_swift_getTypeByMangledNameInContext2',
+          '_swift_getTypeByMangledNameInContextInMetadataState2', '_$sSa10FoundationE19_bridgeToObjectiveCSo7NSArrayCyF']
 # iOS 17.0's SwiftUI has a type of its own called Tab.
 FORCED += [l.split()[0] for l in (SHIMS / 'mobile/forced.txt').read_text().splitlines() if l.startswith('_$s7SwiftUI3TabV')]
 # SwiftData takes the entries of #Index and #Unique for properties (compat/SwiftData17.swift).

@@ -41,6 +41,7 @@ def main():
     jobs += [('renames', ['renames.py'])] + [('standalone ' + app, ['standalone.py', app]) for app in STANDALONE]
     jobs += [('%s %s' % (name, app), [*command, app]) for app in APPS for name, command in each]
     jobs.append(('unavailable', ['unavailable.py']))
+    jobs.append(('left out by the store', ['left_out.py']))
 
     def run(job):
         name, command = job
