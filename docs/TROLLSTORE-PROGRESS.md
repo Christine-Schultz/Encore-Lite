@@ -1,7 +1,9 @@
 # Encore-Lite TrollStore Edition — progress
 
-Updated: 2026-12-29. Base commit: `45d16b318bd9a456edacd2f6c94522c17086477b`
-(main, 0.5.5). Working branch: `trollstore-edition`.
+Updated: 2026-12-29. Base commit: `299a9d6605dbff9cf04c24a26c7b33092bcaa374`
+(main, 0.5.7; originally audited at 45d16b3 / 0.5.5, rebased 2026-12-29,
+synthetic tests re-run OK). Working branch: `trollstore-edition`, pushed to
+the user's fork `Christine-Schultz/Encore-Lite`.
 Development environment used so far: Linux x86_64, Python 3.12, NumPy 1.26.4.
 No macOS, no Xcode, no iOS 16 dyld shared cache, no iOS device, no
 `codesign`/`ldid` in this environment.
@@ -83,13 +85,12 @@ python3 -m scripts.trollstore.cli verify --ipa Output.ipa
 # 4. Install Output.ipa with TrollStore on iOS 16.6.1, launch, collect crash logs.
 ```
 
-Fork/push attempt (2026-12-29, user approved): fork of px86-dev/Encore-Lite
-via the GitHub connector failed with `403 Resource not accessible by
-integration`, and no fork exists under the user's account yet. The GitHub
-App installation / repository selection still has to be completed by the
-account owner (or the fork created manually on github.com and then selected
-for the App); after that, create branch `trollstore-edition` on the fork and
-push the 15 added files. Nothing has been pushed yet.
+Fork/push: the user forked px86-dev/Encore-Lite manually on 2026-12-29
+(the GitHub connector cannot fork a repository outside its App
+installation: 403). Branch `trollstore-edition` was created on the fork
+from main@299a9d6 and the 16 added files pushed as commit
+`c741aed1378e87814eb2bda93343d23c002a2c17`, verified by reading the branch
+head and `scripts/trollstore/` listing back from GitHub.
 
 Needed from the user to continue past this point: the Mac build outputs
 (or access to that machine), a real decrypted test IPA with
