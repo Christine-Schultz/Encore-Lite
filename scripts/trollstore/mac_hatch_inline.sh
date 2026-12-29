@@ -9,7 +9,8 @@ command -v ldid >/dev/null || { echo "install ldid: brew install ldid"; exit 1; 
 src="$(dirname "$0")/inlinehook.c"
 tmp="$(mktemp -d)"
 clang -target arm64-apple-ios16.0 -O2 -fno-stack-protector -c "$src" -o "$tmp/inlinehook.o"
-ld -arch arm64 -dylib -platform_version ios 16.0 16.0 \
+sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+ld -arch arm64 -dylib -platform_version ios 16.0 16.0 -syslibroot "$sdk" -lSystem \
    -install_name @rpath/libEncoreInlineHook.dylib \
    -flat_namespace -undefined dynamic_lookup \
    "$tmp/inlinehook.o" -o "$libs/libEncoreInlineHook.dylib"
