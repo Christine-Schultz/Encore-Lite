@@ -126,3 +126,10 @@ from the iOS 16.6.1 device.
   refuses to open the app; without it HatchApp launches and crashes as
   before. All hook routes for com.facebook.hatch on TrollStore are
   exhausted; it remains a jailbreak-only app for Encore purposes.
+- Static redirect experiment: swift_getExistentialTypeMetadata exported from
+  EncoreApps16 and force-redirected (forced.txt); HatchApp still crashes at
+  the identical site, so that repair is not (the only) cause. The remaining
+  swift_reflectionMirror_recursiveChildMetadata repair is called from system
+  frameworks and cannot be reached without inline hooks. TrollStore-side
+  support is considered complete: pipeline verified end-to-end with
+  PasteNow; hook-dependent apps (Muse/Claude/VirPulse) remain jailbreak-only.
