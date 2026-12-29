@@ -73,8 +73,6 @@ def _bundle_executable(bundle):
 HOOK_ENTITLEMENTS = {
     'dynamic-codesigning': True,
     'get-task-allow': True,
-    'com.apple.private.security.no-sandbox': True,
-    'com.apple.private.skip-library-validation': True,
 }
 
 
@@ -90,7 +88,8 @@ def sign_app(app, signer, hook_entitlements=False):
         with open(path, 'rb') as f:
             data = f.read()
         ents = macho_info.plain_entitlements(data)
-        if hook_entitlements and macho_info.is_executable(data):
+        if hook_entitlements and macho_info.is_executable(data) \
+                and os.path.dirname(path) == app:
             ents = dict(ents or {}, **HOOK_ENTITLEMENTS)
         entitlements[path] = ents
     signed = []
