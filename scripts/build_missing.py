@@ -409,7 +409,7 @@ def compile_objects(work, modern=False, ios15=False):
         for name, source, abi in (('EncoreActivityStub', 'ActivityKit', 'ActivityKit'), ('EncoreWidgetStub', 'WidgetKit', 'WidgetKit')):
             run(swift + cat + checks_off + ['-I', work, '-module-name', name, '-Xfrontend', '-module-abi-name', '-Xfrontend', abi,
                                             '-emit-module', '-emit-module-path', name + '.swiftmodule', older / 'stub' / (source + '.swift')])
-        for source, abi in (('Activities', 'ActivityKit'), ('DynamicIsland', 'WidgetKit'), ('LimitedAvailability', 'SwiftUI'), ('Smaller', None)):
+        for source, abi in ((('Activities', 'ActivityKit'), ('DynamicIsland', 'WidgetKit')) if not ios15 else ()) + (('LimitedAvailability', 'SwiftUI'), ('Smaller', None)):     # iOS 15: WidgetKitMore.swift
             sw('Encore' + source, ['../older16/%s.swift' % source], 'older-%s.o' % source, abi, extra=checks_off + noauto)
         c('../older16/Later.c', cdesk, False)
         if ios15:
