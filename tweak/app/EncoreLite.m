@@ -187,7 +187,7 @@ static BOOL allowNetwork(void) {
 
 static BOOL there(NSString *file) { return !access(file.fileSystemRepresentation, F_OK); }
 static BOOL reportsNewer(void) { return !there(kOffFile); }
-static BOOL hasDecryptDay(void) { return ELCapabilityEnabled(ELCapStore); }
+static BOOL hasDecryptDay(void) { return EL_DECRYPT_DAY_AVAILABLE && ELCapabilityEnabled(ELCapStore); }
 static NSString *decryptDayName(void) { return ELDecryptDayOn() ? @"on" : @"off"; }       // for the logs
 static NSString *setDecryptDay(BOOL on) {
     if (!on) return unlink(EL_DECRYPT_DAY_FILE) && errno != ENOENT ? @(strerror(errno)) : nil;

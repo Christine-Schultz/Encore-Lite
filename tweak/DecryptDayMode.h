@@ -9,8 +9,14 @@
 
 #define EL_DECRYPT_DAY_FILE "/private/var/tmp/encore-decryptday.on"
 
+// Off for everyone for now: the site refuses many downloads (its quota, sign-in), and apps for iOS 26 and 27 are decrypted on the
+// device since 0.6.0. The setting is hidden, and the file of someone who had turned it on counts for nothing. 1 brings it all back.
+#ifndef EL_DECRYPT_DAY_AVAILABLE
+#define EL_DECRYPT_DAY_AVAILABLE 0
+#endif
+
 // Whether decrypt.day downloads are turned on, for every app.
-static inline int ELDecryptDayOn(void) { return access(EL_DECRYPT_DAY_FILE, F_OK) == 0; }
+static inline int ELDecryptDayOn(void) { return EL_DECRYPT_DAY_AVAILABLE && access(EL_DECRYPT_DAY_FILE, F_OK) == 0; }
 
 // Whether an app needs iOS 26 or later: its App Store build is FairPlay-encrypted in a way iOS 16 cannot open directly, so
 // it is decrypted on the device (or taken already decrypted from decrypt.day).

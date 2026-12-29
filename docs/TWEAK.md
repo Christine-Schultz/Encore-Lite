@@ -264,6 +264,8 @@ look like an instruction among instructions. `tweak/tests/processor.py` runs 179
 
 ## Apps from decrypt.day (0.4.0)
 
+Switched off for everyone after 0.6.1 (`EL_DECRYPT_DAY_AVAILABLE` in `tweak/DecryptDayMode.h`); the code is kept, and this is how it works when it is on.
+
 iOS 16's kernel cannot open the encryption of apps that need iOS 26 or 27 (`fairplayOpen` fails with -42028, also when the app is caught at its
 start as TrollDecryptJB does). Before 0.6.0 they had to come decrypted, and decrypt.day still
 offers all apps that way. The control app has one switch for it, off at first, kept in `/private/var/tmp/encore-decryptday.on` ([DecryptDayMode.h](../tweak/DecryptDayMode.h)): with it, every button
