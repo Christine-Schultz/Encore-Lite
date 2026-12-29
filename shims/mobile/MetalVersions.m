@@ -13,10 +13,13 @@
 #import <objc/message.h>
 #import <objc/runtime.h>
 
+// The newest version this system compiles.
 #if ENCORE_SYSTEM >= 17
-enum { kNewestMinor = 1 };                // of version 3, the newest this system compiles
+enum { kNewestMajor = 3, kNewestMinor = 1 };
+#elif ENCORE_IOS15
+enum { kNewestMajor = 2, kNewestMinor = 4 };
 #else
-enum { kNewestMinor = 0 };
+enum { kNewestMajor = 3, kNewestMinor = 0 };
 #endif
 
 static BOOL encore_newer_shader(id function) {
@@ -28,7 +31,7 @@ static BOOL encore_newer_shader(id function) {
     uint16_t major = 0, minor = 0;
     memcpy(&major, data + 0x2c, 2);
     memcpy(&minor, data + 0x2e, 2);
-    return major > 3 || (major == 3 && minor > kNewestMinor);
+    return major > kNewestMajor || (major == kNewestMajor && minor > kNewestMinor);
 }
 
 // `source` is a function or a pipeline descriptor.

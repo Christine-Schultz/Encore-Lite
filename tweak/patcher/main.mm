@@ -162,7 +162,7 @@ static Bytes readFile(NSString *path) {
     const uint8_t *p = (const uint8_t *)d.bytes;
     return Bytes(p, p + d.length);
 }
-static MetallibResult retarget(NSString *path) { Bytes b = readFile(path); return encore_retarget_metallib({b.begin(), b.end()}); }
+static MetallibResult retarget(NSString *path) { Bytes b = readFile(path); return encore_retarget_metallib({b.begin(), b.end()}, kSystem->major); }
 static bool looksLikeMacho(NSString *path) {
     uint32_t magic = 0; int fd = open(path.fileSystemRepresentation, O_RDONLY | O_NOFOLLOW);
     if (fd < 0) return false;

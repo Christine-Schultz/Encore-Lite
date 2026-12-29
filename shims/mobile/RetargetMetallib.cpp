@@ -31,6 +31,12 @@ static int correctHashes(std::vector<uint8_t> &d) {
     return corrected;
 }
 
+#if ENCORE_IOS15
+static const int kSystem = 15;
+#else
+static const int kSystem = 16;
+#endif
+
 extern "C" __attribute__((visibility("hidden")))
 void *encore_retarget_shaders(const void *data, size_t size, size_t *length, int *converted, int *failed) {
     try {
@@ -38,7 +44,7 @@ void *encore_retarget_shaders(const void *data, size_t size, size_t *length, int
         const uint8_t *bytes = static_cast<const uint8_t *>(data);
         std::vector<uint8_t> library(bytes, bytes + size);
         const int corrected = correctHashes(library);
-        MetallibResult r = encore_retarget_metallib(library);
+        MetallibResult r = encore_retarget_metallib(library, kSystem);
         *converted = r.converted + corrected; *failed = r.failed;
         if (!r.data.empty()) library = std::move(r.data);
         else if (!corrected) return nullptr;
